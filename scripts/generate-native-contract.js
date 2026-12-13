@@ -12,7 +12,7 @@ const generate = function generate(schema,types){
   const items=schema.methods.slice().sort((a,b)=>a.method.localeCompare(b.method));
   const valid=/^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/;
   const validTypes=new Set(["string","number","boolean","object","array"]);
-  const validPermissions=new Set(["health","nfc","camera","microphone","contacts","calendar","reminders","bluetooth","motion","notifications","liveActivities","ai","spotlight","clipboard","photoLibrary","externalApps","files","biometrics","location","roadData","network","displayControl"]);
+  const validPermissions=new Set(["health","nfc","camera","microphone","contacts","calendar","reminders","bluetooth","motion","notifications","liveActivities","ai","spotlight","clipboard","photoLibrary","externalApps","files","biometrics","location","roadData","network","displayControl","localNetwork"]);
   const ids=new Set();
   for(const d of items){
     if(!valid.test(d.method)||ids.has(d.method))throw Error("bad/duplicate method "+d.method);

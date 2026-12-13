@@ -16,25 +16,13 @@ enum HTMLAppPortableDataStore {
     }
 
     static func set(appID: String, key: String, value: String) {
-        queue.sync {
-            var values = load(appID: appID)
-            values[key] = value
-            persist(values, appID: appID)
-        }
-        HTMLAppWidgetStore.updateFromPortableData(appID: appID, key: key, value: value)
-        HTMLAppWidgetReloadCoordinator.request()
-        NotificationCenter.default.post(name: localDataChanged, object: nil)
+        do { try setChecked(appID: appID, key: key, value: value) }
+        catch { NSLog("HTMLApp storage write failed: %@", error.localizedDescription) }
     }
 
     static func remove(appID: String, key: String) {
-        queue.sync {
-            var values = load(appID: appID)
-            values.removeValue(forKey: key)
-            persist(values, appID: appID)
-        }
-        HTMLAppWidgetStore.updateFromPortableData(appID: appID, key: key, value: nil)
-        HTMLAppWidgetReloadCoordinator.request()
-        NotificationCenter.default.post(name: localDataChanged, object: nil)
+        do { try removeChecked(appID: appID, key: key) }
+        catch { NSLog("HTMLApp storage removal failed: %@", error.localizedDescription) }
     }
 
     static func all(appID: String) -> [String: String] {
@@ -42,8 +30,19 @@ enum HTMLAppPortableDataStore {
     }
 
     static func replace(appID: String, values: [String: String]) {
-        let removed = Set(all(appID: appID).keys).subtracting(values.keys)
-        queue.sync { persist(values, appID: appID) }
+        do { try replaceChecked(appID: appID, values: values) }
+        catch { NSLog("HTMLApp storage replacement failed: %@", error.localizedDescription) }
+    }
+
+    static func replaceChecked(appID: String, values: [String: String], expected: [String: String]? = nil) throws {
+        let removed = try queue.sync { () throws -> Set<String> in
+            let current = try loadChecked(appID: appID)
+            if let expected, expected != current {
+                throw NSError(domain: "HTMLAppStorage", code: 2, userInfo: [NSLocalizedDescriptionKey: "Saved data changed during sync."])
+            }
+            try persistChecked(values, appID: appID)
+            return Set(current.keys).subtracting(values.keys)
+        }
         for key in removed {
             HTMLAppWidgetStore.updateFromPortableData(appID: appID, key: key, value: nil)
         }
@@ -54,15 +53,15 @@ enum HTMLAppPortableDataStore {
     }
 
     static func clear(appID: String) {
-        replace(appID: appID, values: [:])
-        NotificationCenter.default.post(name: localDataChanged, object: nil)
+        do { try clearChecked(appID: appID) }
+        catch { NSLog("HTMLApp storage clear failed: %@", error.localizedDescription) }
     }
 
     /// Checked operations for native APIs and destructive developer actions.
     /// Only publish widget changes after the atomic file write succeeds.
     static func setChecked(appID: String, key: String, value: String) throws {
         try queue.sync {
-            var values = load(appID: appID)
+            var values = try loadChecked(appID: appID)
             values[key] = value
             try persistChecked(values, appID: appID)
         }
@@ -73,7 +72,7 @@ enum HTMLAppPortableDataStore {
 
     static func removeChecked(appID: String, key: String) throws {
         try queue.sync {
-            var values = load(appID: appID)
+            var values = try loadChecked(appID: appID)
             values.removeValue(forKey: key)
             try persistChecked(values, appID: appID)
         }
@@ -84,7 +83,7 @@ enum HTMLAppPortableDataStore {
 
     static func clearChecked(appID: String) throws {
         let keys = try queue.sync { () throws -> [String] in
-            let current = load(appID: appID)
+            let current = try loadChecked(appID: appID)
             try persistChecked([:], appID: appID)
             return Array(current.keys)
         }
@@ -98,6 +97,18 @@ enum HTMLAppPortableDataStore {
     private static func persistChecked(_ values: [String: String], appID: String) throws {
         let data = try JSONEncoder().encode(values)
         try data.write(to: fileURL(appID: appID), options: .atomic)
+    }
+
+    static func allChecked(appID: String) throws -> [String: String] {
+        try queue.sync { try loadChecked(appID: appID) }
+    }
+
+    private static func loadChecked(appID: String) throws -> [String: String] {
+        do {
+            return try JSONDecoder().decode([String: String].self, from: Data(contentsOf: fileURL(appID: appID)))
+        } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+            return [:]
+        }
     }
 
     private static func load(appID: String) -> [String: String] {
@@ -131,7 +142,7 @@ enum HTMLAppPortableDataStore {
            database["format"] as? String == "htmlapp.sqlite-json.v1" {
             try HTMLAppDocumentDatabase.restorePortableSnapshot(appID: appID, snapshot: database)
         }
-        replace(appID: appID, values: values)
+        try replaceChecked(appID: appID, values: values)
     }
 
     static func fileURL(appID: String) -> URL {

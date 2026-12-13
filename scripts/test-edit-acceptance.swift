@@ -23,6 +23,8 @@ import Foundation
         precondition(!ForgeEditAcceptance.issues(before: "old", after: "<script type=\"application/json\" id=\"htmlapp-navigation\">{invalid}</script>", request: request).isEmpty)
         precondition(ForgeEditAcceptance.issues(before: "let x='a b'", after: "let x='ab'", request: "remove the space").isEmpty)
         precondition(!ForgeEditAcceptance.requiresNativeTabs("remove native tabs"))
+        precondition(!ForgeEditAcceptance.requiresNativeTabs("make the HTML tabs look like iOS-style tabs"))
+        precondition(!ForgeEditAcceptance.requiresNativeTabs("make a native-looking table"))
         precondition(ForgeEditAcceptance.requiresNativeTabs("Replace my fake bottom navigation with the system one"))
         print("Edit acceptance fixtures passed; source review and runtime navigation checks remain separate.")
     }

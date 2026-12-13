@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 struct HTMLAppPortableBundle: Codable {
-    static let currentVersion = 6
+    static let currentVersion = 7
 
     var formatVersion: Int
     var exportedAt: Date
@@ -19,6 +19,7 @@ struct HTMLAppPortableBundle: Codable {
     // or user records. Imported metadata must be revalidated against HTML.
     var appManifests: [String: ForgeAppManifest]?
     var conversations: [String: [ForgeConversationLog.Entry]]? = nil
+    var databaseSnapshots: [String: Data]? = nil
 }
 
 enum HTMLAppPackageError: LocalizedError {
@@ -58,6 +59,12 @@ enum HTMLAppPackageTransfer {
         let permissionChoices: [String: [String: String]] = [:]
         let sensorChoices: [String: String] = [:]
 
+        var databaseSnapshots: [String: Data] = [:]
+        if includePersonalData {
+            for app in apps where FileManager.default.fileExists(atPath: HTMLAppDocumentDatabase.databaseURL(appID: app.id).path) {
+                databaseSnapshots[app.id] = try JSONSerialization.data(withJSONObject: HTMLAppDocumentDatabase.exportJSON(appID: app.id))
+            }
+        }
         let bundle = HTMLAppPortableBundle(
             formatVersion: HTMLAppPortableBundle.currentVersion,
             exportedAt: Date(),
@@ -66,8 +73,8 @@ enum HTMLAppPackageTransfer {
             links: links.filter { appIDs.contains($0.appID) },
             permissionChoices: permissionChoices,
             sensorChoices: sensorChoices,
-            appData: includePersonalData ? Dictionary(uniqueKeysWithValues: apps.map {
-                ($0.id, HTMLAppPortableDataStore.all(appID: $0.id))
+            appData: includePersonalData ? try Dictionary(uniqueKeysWithValues: apps.map {
+                ($0.id, try HTMLAppPortableDataStore.allChecked(appID: $0.id))
             }) : nil,
             websiteStates: includePersonalData ? Dictionary(uniqueKeysWithValues: apps.compactMap { app in
                 guard app.websiteSourceURL != nil else { return nil }
@@ -84,7 +91,8 @@ enum HTMLAppPackageTransfer {
                 if !includePersonalData { transport.editHistory = [] }
                 return (app.id, transport)
             }),
-            conversations: includePersonalData ? Dictionary(uniqueKeysWithValues: apps.map { ($0.id, ForgeConversationLog.entries($0.id)) }) : nil
+            conversations: includePersonalData ? Dictionary(uniqueKeysWithValues: apps.map { ($0.id, ForgeConversationLog.entries($0.id)) }) : nil,
+            databaseSnapshots: includePersonalData ? databaseSnapshots : nil
         )
 
         let encoder = JSONEncoder()
@@ -122,7 +130,7 @@ enum HTMLAppPackageTransfer {
         }
 
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent(safeBase + ".htmlapp.zip")
+            .appendingPathComponent(UUID().uuidString + "-" + safeBase + ".htmlapp.zip")
         try? FileManager.default.removeItem(at: url)
         try StoredZip.write(entries: entries, to: url)
         return url

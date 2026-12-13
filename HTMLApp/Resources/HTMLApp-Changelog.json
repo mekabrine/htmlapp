@@ -1,5 +1,35 @@
 [
   {
+    "version": "1.9.38",
+    "summary": "Recovers terminated WebViews, adds consented nearby text chat, defaults configured Forge UI review to Yes, and hardens saved data.",
+    "changes": [
+      {
+        "title": "Apps recover after backgrounding",
+        "description": "HTMLApp reloads the saved app if iOS terminates its web content process and restores available session state.",
+        "symbol": "arrow.clockwise",
+        "tint": "blue"
+      },
+      {
+        "title": "Real nearby chat",
+        "description": "Forge can build foreground peer-to-peer text chat with shared room codes and native connection approval, using Apple's nearby networking.",
+        "symbol": "bubble.left.and.bubble.right",
+        "tint": "purple"
+      },
+      {
+        "title": "Automatic UI refinement",
+        "description": "Configured UI specialists review new apps and edits by default unless you choose No. Failed visual changes preserve the working app.",
+        "symbol": "paintbrush",
+        "tint": "blue"
+      },
+      {
+        "title": "More reliable saved app data",
+        "description": "Improved storage error handling, SQLite backups, schema migrations and safer library changes.",
+        "symbol": "checkmark.shield",
+        "tint": "green"
+      }
+    ]
+  },
+  {
     "version": "1.9.37",
     "summary": "Makes bundled libraries available to older saved apps and starts caching linked libraries on online opens.",
     "changes": [

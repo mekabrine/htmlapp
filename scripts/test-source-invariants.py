@@ -1114,10 +1114,12 @@ assert "NoteTakers" not in dictation and "ForgeOnlineTranscription" not in dicta
 assert "150_000_000" in dictation and "func endAppleInput()" in dictation
 assert 'Label("Alternative", systemImage: "mic").tag("whisper")' in source("HTMLAppV3/OnboardingSettings.swift")
 
-# Declining or ignoring the initial review cannot launch a redesign.
+# Explicitly declining prevents review; an unanswered choice defaults to Yes.
 forge = source("HTMLAppV3/AIGenerationView.swift")
 assert 'uiReviewSeconds = 5' in forge
-assert 'guard uiReviewAccepted, scenePhase == .active, !Task.isCancelled' in forge
+assert 'guard uiReviewAccepted, !Task.isCancelled' in forge
+assert 'uiReviewAccepted = true' in forge and 'Yes is selected automatically' in forge
+assert 'webViewWebContentProcessDidTerminate' in source('HTMLAppV3/EditorWeb.swift')
 assert 'showingUIReviewChoice && uiReviewSeconds > 0 && !Task.isCancelled' in forge
 assert 'session.acceptExternalHTML(functionalHTML)' in forge
 assert 'session.verificationReport = functionalVerification' in forge

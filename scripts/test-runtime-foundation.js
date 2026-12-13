@@ -90,6 +90,10 @@ async function main() {
   assert.equal(await data.migrate('workouts', 2, migrations), 2);
   assert.deepEqual(migrated, [1, 2]);
   assert.equal(values.get('__htmlappSchema:workouts'), 2);
+  let concurrentRuns = 0;
+  const concurrent = { 1: async () => { concurrentRuns += 1; await Promise.resolve(); } };
+  assert.deepEqual(await Promise.all([data.migrate('parallel', 1, concurrent), data.migrate('parallel', 1, concurrent)]), [1, 1]);
+  assert.equal(concurrentRuns, 1);
 
   let background = false;
   runtime.onBackground(() => { background = true; });

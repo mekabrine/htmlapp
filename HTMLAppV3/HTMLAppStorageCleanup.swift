@@ -16,13 +16,12 @@ enum HTMLAppStorageCleanup {
             let roots = [caches, support?.appendingPathComponent("HTMLApp/WebsiteDownloads", isDirectory: true)].compactMap { $0 }
             for root in roots { removeChildren(of: root, manager: manager, result: &result) }
 
-            // Temp exports older than this running process are disposable. Keep
-            // current-session files and let the specialized GPU validator
-            // remove only completed MPSGraph archives.
-            let cutoff = Date().addingTimeInterval(-15 * 60)
+            // Age alone cannot prove a temporary export is idle. Only prune
+            // old, recognized exports, never arbitrary current-session files.
+            let cutoff = Date().addingTimeInterval(-7 * 24 * 60 * 60)
             if let entries = try? manager.contentsOfDirectory(at: manager.temporaryDirectory,
                     includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey, .isSymbolicLinkKey]) {
-                for entry in entries where entry.lastPathComponent != HTMLAppGPUCache.directoryName {
+                for entry in entries where entry.lastPathComponent.hasSuffix(".htmlapp.zip") {
                     guard let values = try? entry.resourceValues(forKeys: [.contentModificationDateKey, .isSymbolicLinkKey]),
                           values.isSymbolicLink != true,
                           let modified = values.contentModificationDate, modified < cutoff else { continue }

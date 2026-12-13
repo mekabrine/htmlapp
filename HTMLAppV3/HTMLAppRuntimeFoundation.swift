@@ -34,6 +34,7 @@ enum HTMLAppRuntimeFoundation {
         set: (key, value) => nativeAPI('appStorage').set(key, value),
         remove: key => nativeAPI('appStorage').remove(key)
       });
+      const migrationQueue = new Map();
       const data = Object.freeze({
         collection,
         kv,
@@ -41,6 +42,8 @@ enum HTMLAppRuntimeFoundation {
           validName(name);
           if (!Number.isInteger(targetVersion) || targetVersion < 0 || targetVersion > 1000)
             throw new RangeError('Invalid schema version.');
+          const previous = migrationQueue.get(name) || Promise.resolve();
+          const task = previous.catch(() => {}).then(async () => {
           const key = '__htmlappSchema:' + name;
           let current = Number(await kv.get(key) || 0);
           if (!Number.isInteger(current) || current < 0) throw new Error('Invalid saved schema version.');
@@ -57,6 +60,11 @@ enum HTMLAppRuntimeFoundation {
             current = next;
           }
           return current;
+          });
+          migrationQueue.set(name, task);
+          const clear = () => { if (migrationQueue.get(name) === task) migrationQueue.delete(name); };
+          task.then(clear, clear);
+          return task;
         }
       });
 

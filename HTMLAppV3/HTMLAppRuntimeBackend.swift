@@ -79,6 +79,40 @@ indirect enum RuntimeJSON: Codable, Equatable {
 
 @MainActor
 enum HTMLAppRuntimeBackend {
+    /// Capture the actual deployed bundle before attempting a frontend edit.
+    /// A shared read-only link cannot deploy or roll back its owner's backend.
+    static func currentOwnedBundle(localID: String) async throws -> HTMLAppRuntimeBundle? {
+        guard let link = HTMLAppBackendStore.link(for: localID), link.sdkVersion == 2,
+              !link.managementKey.isEmpty else { return nil }
+        let object = try await HTMLAppBackendAPI.raw("/v2/manage/apps/" + link.appID + "/source", method: "GET", key: link.managementKey)
+        return try JSONDecoder().decode(HTMLAppRuntimeBundle.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// Best-effort conditional rollback. Never roll back an unrelated newer
+    /// deployment, and never discard server data to force a schema downgrade.
+    static func recoverAfterFailedSave(localID: String, candidate: HTMLAppRuntimeBundle, previous: HTMLAppRuntimeBundle) async throws {
+        guard candidate.source != previous.source || candidate.manifest != previous.manifest else { return }
+        guard let link = HTMLAppBackendStore.link(for: localID), link.sdkVersion == 2,
+              !link.managementKey.isEmpty else { return }
+        let path = "/v2/manage/apps/" + link.appID
+        let details = try await HTMLAppBackendAPI.raw(path, method: "GET", key: link.managementKey)
+        guard let revision = details["revision"] as? Int,
+              let current = try await currentOwnedBundle(localID: localID) else {
+            throw HTMLAppBackendError(message: "Could not verify the deployed backend revision.")
+        }
+        if current.source == previous.source && current.manifest == previous.manifest { return }
+        guard current.source == candidate.source, current.manifest == candidate.manifest else {
+            throw HTMLAppBackendError(message: "The backend changed independently; automatic rollback was not attempted.")
+        }
+        _ = try await mutate(path + "/rollback", method: "POST", key: link.managementKey,
+                             body: ["baseRevision": revision], localID: localID)
+        guard let restored = try await currentOwnedBundle(localID: localID),
+              restored.source == previous.source, restored.manifest == previous.manifest else {
+            throw HTMLAppBackendError(message: "The backend needs manual reconciliation.")
+        }
+        try Data(previous.source.utf8).write(to: HTMLAppBackendStore.sourceURL(for: localID), options: [.atomic, .completeFileProtection])
+    }
+
     static func deploy(localID: String, name: String, bundle: HTMLAppRuntimeBundle) async throws {
         guard HTMLAppBackendFeature.enabled else { throw HTMLAppBackendError(message: HTMLAppBackendFeature.unavailableMessage) }
         let capabilities = try await HTMLAppBackendAPI.raw("/v2/capabilities", method: "GET", key: "")

@@ -108,6 +108,12 @@ enum HTMLAppRuntimeStateStore {
         }
     }
 
+    static func latestInMemory(appID: String) -> HTMLAppRuntimeSnapshot? {
+        memoryLock.lock()
+        defer { memoryLock.unlock() }
+        return memory[appID]
+    }
+
     static func consume(appID: String) -> HTMLAppRuntimeSnapshot? {
         memoryLock.lock()
         memory.removeValue(forKey: appID)

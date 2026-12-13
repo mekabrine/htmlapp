@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import UIKit
 import WidgetKit
 
@@ -513,11 +514,16 @@ final class AppStore: ObservableObject {
     func syncICloud() async {
         guard HTMLAppICloudPreferences.enabled, !libraryLoadBlocked else { return }
         let snapshot = apps
-        let portable = HTMLAppICloudPreferences.includeData
-            ? Dictionary(uniqueKeysWithValues: apps.map { ($0.id, HTMLAppPortableDataStore.all(appID: $0.id)) })
+        let portable: [String: [String: String]] = HTMLAppICloudPreferences.includeData
+            ? Dictionary(uniqueKeysWithValues: apps.compactMap { app in
+                guard let values = try? HTMLAppPortableDataStore.allChecked(appID: app.id) else { return nil }
+                return (app.id, values)
+            })
             : [:]
         let incoming = await HTMLAppICloudSync.shared.exchange(localApps: snapshot, localFolders: folders, localData: portable, localDeleted: HTMLAppICloudPreferences.deleted)
         guard HTMLAppICloudPreferences.enabled, !libraryLoadBlocked else { return }
+        let beforeIncoming = apps
+        var acceptedSource: [String: String] = [:]
         var changed = false
         var foldersChanged = false
         for cloud in incoming.folders where !folders.contains(where: { $0.id == cloud.id }) {
@@ -536,25 +542,47 @@ final class AppStore: ObservableObject {
         for cloud in incoming.apps {
             guard (deleted[cloud.id] ?? 0) <= cloud.updatedAt.timeIntervalSince1970 else { continue }
             if let index = apps.firstIndex(where: { $0.id == cloud.id }) {
-                if cloud.updatedAt > apps[index].updatedAt {
-                    apps[index] = cloud
-                    changed = true
+                guard let captured = snapshot.first(where: { $0.id == cloud.id }),
+                      HTMLAppICloudPreferences.appFingerprint(apps[index]) == HTMLAppICloudPreferences.appFingerprint(captured) else {
+                    notice = "iCloud found a new local edit during sync. Both versions were kept."
+                    continue
                 }
+                apps[index] = cloud
+                acceptedSource[cloud.id] = HTMLAppICloudPreferences.appFingerprint(cloud)
+                changed = true
             } else {
                 var imported = cloud
                 if let folderID = imported.folderID, !folders.contains(where: { $0.id == folderID }) {
                     imported.folderID = nil
                 }
                 apps.append(imported)
+                acceptedSource[cloud.id] = HTMLAppICloudPreferences.appFingerprint(imported)
                 changed = true
+            }
+        }
+        if changed {
+            guard save() else { apps = beforeIncoming; return }
+            for (id, fingerprint) in acceptedSource {
+                HTMLAppICloudPreferences.markSynced(kind: "source", id: id, fingerprint: fingerprint)
             }
         }
         for (id, values) in incoming.data where HTMLAppICloudPreferences.includeData {
             // No cross-app access: only the matching saved app owns its store.
             guard apps.contains(where: { $0.id == id }) else { continue }
-            HTMLAppPortableDataStore.replace(appID: id, values: values)
+            let expected: [String: String]
+            if let captured = portable[id] { expected = captured }
+            else if !snapshot.contains(where: { $0.id == id }) { expected = [:] }
+            else { continue }
+            do {
+                try HTMLAppPortableDataStore.replaceChecked(appID: id, values: values, expected: expected)
+                if let fingerprint = HTMLAppICloudPreferences.fingerprint(values) {
+                    HTMLAppICloudPreferences.markSynced(kind: "data", id: id, fingerprint: fingerprint)
+                }
+            } catch { errorMessage = "Could not safely apply iCloud data: " + error.localizedDescription }
         }
-        if changed { save() }
+        if !incoming.conflicts.isEmpty {
+            notice = "iCloud found conflicting changes. Local and cloud copies were kept; back up both devices before resolving them."
+        }
     }
 
     func requestICloudSync() {
@@ -756,6 +784,13 @@ final class AppStore: ObservableObject {
         var verification: String? = nil
         var priorActiveRevisions: [UUID]? = nil
         var activeRevisionsAfter: [UUID]? = nil
+        // Written before committing the Library. An interrupted edit can be
+        // reconciled against the actual installed source on the next read.
+        var pendingSourceHash: String? = nil
+    }
+
+    private func sourceHash(_ html: String) -> String {
+        SHA256.hash(data: Data(html.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     private func editHistoryURL(for id: String) -> URL {
@@ -766,7 +801,17 @@ final class AppStore: ObservableObject {
 
     func editHistory(for app: SavedHTMLApp) -> [AIEditCheckpoint] {
         guard let data = try? Data(contentsOf: editHistoryURL(for: app.id)),
-              let records = try? JSONDecoder().decode([AIEditCheckpoint].self, from: data) else { return [] }
+              var records = try? JSONDecoder().decode([AIEditCheckpoint].self, from: data) else { return [] }
+        if let pending = records.last, let expected = pending.pendingSourceHash,
+           let current = apps.first(where: { $0.id == app.id }) {
+            if sourceHash(current.html) == expected {
+                records[records.count - 1].pendingSourceHash = nil
+            } else if current.html == pending.html {
+                // The Library never committed this edit. Don't expose a
+                // revision that was never applied.
+                records.removeLast()
+            }
+        }
         return records
     }
 
@@ -780,7 +825,7 @@ final class AppStore: ObservableObject {
         let id = UUID()
         let checkpoint = AIEditCheckpoint(id: id, created: Date(), html: current.html,
             summary: current.summary, note: note, requests: requests, verification: verification,
-            priorActiveRevisions: active, activeRevisionsAfter: active + [id])
+            priorActiveRevisions: active, activeRevisionsAfter: active + [id], pendingSourceHash: sourceHash(html))
         history.append(checkpoint)
         let url = editHistoryURL(for: app.id)
         do {
@@ -796,6 +841,9 @@ final class AppStore: ObservableObject {
             try? JSONEncoder().encode(Array(history.dropLast())).write(to: url, options: .atomic)
             return
         }
+        history[history.count - 1].pendingSourceHash = nil
+        do { try JSONEncoder().encode(history).write(to: url, options: .atomic) }
+        catch { NSLog("HTMLApp edit journal will be reconciled on next read: %@", error.localizedDescription) }
         ForgeConversationLog.append(app.id, kind: "revision", text: note)
     }
 
@@ -806,7 +854,7 @@ final class AppStore: ObservableObject {
         history.append(AIEditCheckpoint(id: UUID(), created: Date(), html: current.html,
                                         summary: current.summary, note: "Before restore",
                                         priorActiveRevisions: history.last?.activeRevisionsAfter,
-                                        activeRevisionsAfter: chosen.priorActiveRevisions ?? []))
+                                        activeRevisionsAfter: chosen.priorActiveRevisions ?? [], pendingSourceHash: sourceHash(chosen.html)))
         let url = editHistoryURL(for: app.id)
         do {
             try JSONEncoder().encode(history).write(to: url, options: .atomic)
@@ -818,6 +866,9 @@ final class AppStore: ObservableObject {
             try? JSONEncoder().encode(Array(history.dropLast())).write(to: url, options: .atomic)
             return
         }
+        history[history.count - 1].pendingSourceHash = nil
+        do { try JSONEncoder().encode(history).write(to: url, options: .atomic) }
+        catch { NSLog("HTMLApp restore journal will be reconciled on next read: %@", error.localizedDescription) }
         let position = history.firstIndex(where: { $0.id == checkpointID }) ?? history.count
         let count = history.dropFirst(position).filter { $0.note != "Before restore" }.count
         ForgeConversationLog.append(app.id, kind: "revert", text: "User reverted \(max(1, count)) saved edit(s) by restoring checkpoint \(chosen.created.formatted()).")
@@ -1202,6 +1253,10 @@ final class AppStore: ObservableObject {
     }
 
     func delete(_ app: SavedHTMLApp) {
+        guard apps.contains(where: { $0.id == app.id }) else { return }
+        let previous = apps
+        apps.removeAll { $0.id == app.id }
+        guard save() else { apps = previous; return }
         HTMLAppOpeningPreviewCache.setEnabled(false, for: app.id)
         _ = HTMLAppBackgroundLocation.disable(appID: app.id)
         ForgeVenueSeed.remove(app.id)
@@ -1209,8 +1264,7 @@ final class AppStore: ObservableObject {
         HTMLAppBackendDeletionQueue.enqueue(app.id)
         HTMLAppICloudPreferences.markDeleted(app.id)
         FolderAppLinkStore.shared.removeAll(appID: app.id)
-        apps.removeAll { $0.id == app.id }
-        save()
+        requestICloudSync()
         SourceCache.shared.remove(appID: app.id)
         HTMLAppRuntimeStateStore.remove(appID: app.id)
         ForgeSemanticAppModelStore.remove(for: app.id)
@@ -1289,8 +1343,32 @@ final class AppStore: ObservableObject {
     func importPortablePackage(from url: URL, replaceExisting: Bool, includePersonalData: Bool = true) throws {
         let decoded = try HTMLAppPackageTransfer.readArchive(from: url)
         let imported = decoded.bundle
+        guard !libraryLoadBlocked else { throw HTMLAppPackageError.invalidArchive }
+        guard Set(imported.apps.map(\.id)).count == imported.apps.count,
+              Set(imported.folders.map(\.id)).count == imported.folders.count else {
+            throw HTMLAppPackageError.invalidArchive
+        }
 
         if replaceExisting {
+            // Keep a recoverable copy before destructive replacement.
+            let previousApps = apps
+            let previousFolders = folders
+            let previousLinks = FolderAppLinkStore.shared.snapshot()
+            let recovery = try HTMLAppPackageTransfer.createArchive(apps: apps, folders: folders, links: previousLinks, includePersonalData: true)
+            let recoveryRoot = libraryURL.deletingLastPathComponent().appendingPathComponent("RestoreRecovery", isDirectory: true)
+            try FileManager.default.createDirectory(at: recoveryRoot, withIntermediateDirectories: true)
+            let recoveryURL = recoveryRoot.appendingPathComponent(UUID().uuidString + ".htmlapp.zip")
+            try FileManager.default.copyItem(at: recovery, to: recoveryURL)
+            var completed = false
+            defer {
+                if !completed {
+                    apps = previousApps
+                    folders = previousFolders
+                    FolderAppLinkStore.shared.replaceAll(with: previousLinks, canonicalApps: apps, folders: folders)
+                    // The full pre-restore archive remains available for recovery.
+                    errorMessage = "Backup replacement failed. Your earlier library and a recovery archive were retained at " + recoveryURL.lastPathComponent
+                }
+            }
             for app in apps {
                 HTMLAppOpeningPreviewCache.setEnabled(false, for: app.id)
                 SourceCache.shared.remove(appID: app.id)
@@ -1313,15 +1391,18 @@ final class AppStore: ObservableObject {
             )
 
             let identityMap = Dictionary(uniqueKeysWithValues: imported.apps.map { ($0.id, $0.id) })
-            try HTMLAppPackageTransfer.restoreCache(decoded.cacheFiles, appIDMap: identityMap)
-            restorePortablePermissions(bundle: imported, appIDMap: identityMap)
-            restorePortableAppData(bundle: imported, appIDMap: identityMap)
-            restorePortableWebsiteState(bundle: imported, appIDMap: identityMap)
-            restoreGeneratedIntegrations(bundle: imported, appIDMap: identityMap)
+            if includePersonalData {
+                try HTMLAppPackageTransfer.restoreCache(decoded.cacheFiles, appIDMap: identityMap)
+                restorePortablePermissions(bundle: imported, appIDMap: identityMap)
+                try restorePortableAppData(bundle: imported, appIDMap: identityMap)
+                restorePortableWebsiteState(bundle: imported, appIDMap: identityMap)
+                restoreGeneratedIntegrations(bundle: imported, appIDMap: identityMap)
+            }
             restoreForgeMetadata(bundle: imported, appIDMap: identityMap, includeConversation: includePersonalData)
 
-            save()
+            guard save() else { throw HTMLAppPackageError.invalidArchive }
             persistFolders()
+            completed = true
             notice = "Restored \(apps.count) HTMLApp\(apps.count == 1 ? "" : "s") from backup."
             return
         }
@@ -1393,13 +1474,13 @@ final class AppStore: ObservableObject {
         if includePersonalData {
             try HTMLAppPackageTransfer.restoreCache(decoded.cacheFiles, appIDMap: appIDMap)
             restorePortablePermissions(bundle: imported, appIDMap: appIDMap)
-            restorePortableAppData(bundle: imported, appIDMap: appIDMap)
+            try restorePortableAppData(bundle: imported, appIDMap: appIDMap)
             restorePortableWebsiteState(bundle: imported, appIDMap: appIDMap)
             restoreGeneratedIntegrations(bundle: imported, appIDMap: appIDMap)
         }
 
         restoreForgeMetadata(bundle: imported, appIDMap: appIDMap, includeConversation: includePersonalData)
-        save()
+        guard save() else { throw HTMLAppPackageError.invalidArchive }
         persistFolders()
         FolderAppLinkStore.shared.prune(
             validAppIDs: Set(apps.map(\.id)),
@@ -1691,11 +1772,16 @@ final class AppStore: ObservableObject {
     }
 
 
-    private func restorePortableAppData(bundle: HTMLAppPortableBundle, appIDMap: [String: String]) {
-        guard let appData = bundle.appData else { return }
-        for (oldID, values) in appData {
+    private func restorePortableAppData(bundle: HTMLAppPortableBundle, appIDMap: [String: String]) throws {
+        for (oldID, values) in bundle.appData ?? [:] {
             guard let newID = appIDMap[oldID] else { continue }
-            HTMLAppPortableDataStore.replace(appID: newID, values: values)
+            try HTMLAppPortableDataStore.replaceChecked(appID: newID, values: values)
+        }
+        for (oldID, snapshot) in bundle.databaseSnapshots ?? [:] {
+            guard let newID = appIDMap[oldID] else { continue }
+            let payload = try JSONSerialization.jsonObject(with: snapshot)
+            guard let object = payload as? [String: Any] else { throw HTMLAppPackageError.invalidArchive }
+            try HTMLAppDocumentDatabase.restorePortableSnapshot(appID: newID, snapshot: object, replacing: true)
         }
     }
 

@@ -29,6 +29,9 @@ struct ForgeCapabilityPlan {
         if content.contains("htmlapp-backend") || content.contains("backend.request") ||
             content.contains("backend.subscribe") || content.contains("backend?.request") { return true }
         let text = request.lowercased()
+        if ["bluetooth", "nearby", "close by", "peer-to-peer"].contains(where: text.contains) &&
+            ["chat", "message", "talk", "multiplayer"].contains(where: text.contains) &&
+            !["cloud", "server", "internet"].contains(where: text.contains) { return false }
         if ["local only", "local-only", "offline only", "offline-only", "no backend", "without a backend"].contains(where: text.contains) { return false }
         if ["backend", "webhook", "cloud storage", "cloud text", "cloud sync", "server-side", "server side", "api endpoint", "shared chat", "encrypted chat", "multi-user", "multiplayer"].contains(where: text.contains) { return true }
         if text.contains("cloud") && ["storage", "text", "sync", "save", "notes"].contains(where: text.contains) { return true }
@@ -80,7 +83,12 @@ struct ForgeCapabilityPlan {
         if mentions(["recognize text", "ocr", "text from image"]) {
             methods += ["vision.recognizeText"]
         }
-        if mentions(["bluetooth", "gatt", "nearby sensor"]) ||
+        let nearbyChat = mentions(["bluetooth", "nearby", "close by", "peer-to-peer", "local network"]) &&
+            mentions(["chat", "message", "talk", "multiplayer"])
+        if nearbyChat {
+            methods += ["nearby.start", "nearby.status", "nearby.connect", "nearby.send", "nearby.stop"]
+            constraints.append("For real nearby text messaging use the native nearby transport, not accessory BLE scans. Both users enter a shared room code and choose a peer; receiver approves natively. Foreground only, encrypted Apple nearby networking, no guaranteed Bluetooth-only transport or background delivery.")
+        } else if mentions(["bluetooth", "gatt", "nearby sensor"]) ||
             lower.range(of: #"\bble\b"#, options: .regularExpression) != nil {
             methods.append("bluetooth.scan")
             if mentions(["read characteristic", "gatt", "ble data", "sensor reading",

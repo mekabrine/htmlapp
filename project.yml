@@ -7,8 +7,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: targeted
-    MARKETING_VERSION: "1.9.37"
-    CURRENT_PROJECT_VERSION: "142"
+    MARKETING_VERSION: "1.9.38"
+    CURRENT_PROJECT_VERSION: "143"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
     CODE_SIGN_STYLE: Automatic
@@ -135,6 +135,7 @@ targets:
         NSBonjourServices:
           - _htmlapp-share._tcp
           - _htmlapp-tilt._tcp
+          - _htmlapp-chat._tcp
         NSHealthShareUsageDescription: Saved HTML apps can request read-only access to selected Health data after you approve that app and the iOS Health permission.
         NFCReaderUsageDescription: Saved HTML apps can scan an NFC tag only while you explicitly run a scan.
         NSCameraUsageDescription: HTML apps can use the camera only after you allow that saved app and approve the iOS permission.
@@ -154,7 +155,7 @@ targets:
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
         NSFaceIDUsageDescription: HTML apps can request Face ID only after you allow that saved app and start an authentication action.
-        NSLocalNetworkUsageDescription: HTMLApp uses the local network to find devices for Nearby Transfer while the Library is open. Saved HTML apps need separate permission to access the local network.
+        NSLocalNetworkUsageDescription: HTMLApp uses the local network for Nearby Transfer and user-approved nearby chat in saved apps. Saved HTML apps need separate permission to access the local network.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
         CFBundleURLTypes:

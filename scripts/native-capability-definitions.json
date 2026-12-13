@@ -1342,44 +1342,6 @@
       "result": "unknown"
     },
     {
-      "method": "map.nearbyPlaces",
-      "permission": "location",
-      "minimumIOS": "16.0",
-      "userInitiated": false,
-      "nativeCancellation": false,
-      "arguments": {
-        "latitude": "number",
-        "longitude": "number",
-        "query": "string"
-      },
-      "required": [
-        "latitude",
-        "longitude",
-        "query"
-      ],
-      "result": "unknown"
-    },
-    {
-      "method": "map.walkingRoute",
-      "permission": "location",
-      "minimumIOS": "16.0",
-      "userInitiated": false,
-      "nativeCancellation": false,
-      "arguments": {
-        "latitude": "number",
-        "longitude": "number",
-        "destinationLatitude": "number",
-        "destinationLongitude": "number"
-      },
-      "required": [
-        "latitude",
-        "longitude",
-        "destinationLatitude",
-        "destinationLongitude"
-      ],
-      "result": "unknown"
-    },
-    {
       "method": "map.drivingETA",
       "permission": "location",
       "minimumIOS": "16.0",
@@ -1428,6 +1390,24 @@
       "result": "unknown"
     },
     {
+      "method": "map.nearbyPlaces",
+      "permission": "location",
+      "minimumIOS": "16.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "latitude": "number",
+        "longitude": "number",
+        "query": "string"
+      },
+      "required": [
+        "latitude",
+        "longitude",
+        "query"
+      ],
+      "result": "unknown"
+    },
+    {
       "method": "map.show",
       "permission": null,
       "minimumIOS": "16.0",
@@ -1435,6 +1415,26 @@
       "nativeCancellation": false,
       "arguments": {},
       "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "map.walkingRoute",
+      "permission": "location",
+      "minimumIOS": "16.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "latitude": "number",
+        "longitude": "number",
+        "destinationLatitude": "number",
+        "destinationLongitude": "number"
+      },
+      "required": [
+        "latitude",
+        "longitude",
+        "destinationLatitude",
+        "destinationLongitude"
+      ],
       "result": "unknown"
     },
     {
@@ -1551,6 +1551,70 @@
     },
     {
       "method": "music.stop",
+      "permission": null,
+      "minimumIOS": "16.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "nearby.connect",
+      "permission": "localNetwork",
+      "minimumIOS": "16.0",
+      "userInitiated": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "id": "string"
+      },
+      "required": [
+        "id"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "nearby.send",
+      "permission": "localNetwork",
+      "minimumIOS": "16.0",
+      "userInitiated": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "text": "string"
+      },
+      "required": [
+        "text"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "nearby.start",
+      "permission": "localNetwork",
+      "minimumIOS": "16.0",
+      "userInitiated": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "room": "string",
+        "name": "string"
+      },
+      "required": [
+        "room",
+        "name"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "nearby.status",
+      "permission": null,
+      "minimumIOS": "16.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "nearby.stop",
       "permission": null,
       "minimumIOS": "16.0",
       "userInitiated": false,

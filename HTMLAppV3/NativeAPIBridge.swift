@@ -63,6 +63,7 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
     private var activeMapLookups: Set<String> = []
     private var nativeTabBar: HTMLAppNativeTabBar?
     private let bluetoothDiscovery = HTMLAppBluetoothDiscovery()
+    private let nearbyChat = HTMLAppNearbyChat()
     private var previousBrightness: CGFloat?
     private var previousIdleTimerDisabled: Bool?
 
@@ -84,7 +85,10 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             Task { @MainActor in self?.emitSystemControlState() }
         }
         motionBackgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.motionStream.stopDeviceMotionUpdates() }
+            Task { @MainActor in
+                self?.motionStream.stopDeviceMotionUpdates()
+                self?.nearbyChat.stop()
+            }
         }
         _ = HTMLAppNetworkStatus.shared
         networkStatusObserver = NotificationCenter.default.addObserver(
@@ -128,6 +132,7 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
     }
 
     func clearLiquidGlass() {
+        nearbyChat.stop()
         nativeMusic?.stop(); nativeMusic = nil
         motionStream.stopDeviceMotionUpdates()
         cameraFrames?.stop(); cameraFrames = nil
@@ -974,6 +979,37 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             }
         case "device.info":
             deviceInfo(id: id)
+        case "nearby.start":
+            withPermission(.localNetwork, id: id) { [weak self] in
+                guard let self else { return }
+                self.nearbyChat.presenter = { [weak self] in self?.topViewController() }
+                self.nearbyChat.emit = { [weak self] detail in
+                    guard let self, HTMLPermissionStore.choice(for: .localNetwork, appID: self.appID) == .allow,
+                          let bytes = try? JSONSerialization.data(withJSONObject: detail),
+                          let json = String(data: bytes, encoding: .utf8) else { return }
+                    self.webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('htmlapp:nearby',{detail:\(json)}));")
+                }
+                do {
+                    self.resolve(id, value: try self.nearbyChat.start(room: args["room"] as? String ?? "", name: args["name"] as? String ?? ""))
+                } catch { self.reject(id, code: "nearby_failed", message: error.localizedDescription) }
+            }
+        case "nearby.status":
+            if HTMLPermissionStore.choice(for: .localNetwork, appID: appID) != .allow { nearbyChat.stop() }
+            resolve(id, value: nearbyChat.status())
+        case "nearby.connect", "nearby.send":
+            guard appID != "PREVIEW", HTMLPermissionStore.choice(for: .localNetwork, appID: appID) == .allow else {
+                nearbyChat.stop()
+                reject(id, code: "permission_denied", message: "Start nearby chat and approve local network access first.")
+                return
+            }
+            do {
+                if method == "nearby.connect" { try nearbyChat.connect(args["id"] as? String ?? "") }
+                else { try nearbyChat.send(args["text"] as? String ?? "") }
+                resolve(id, value: ["ok": true])
+            } catch { reject(id, code: "nearby_failed", message: error.localizedDescription) }
+        case "nearby.stop":
+            nearbyChat.stop()
+            resolve(id, value: ["stopped": true])
         case "bluetooth.scan":
             withPermission(.bluetooth, id: id) { [weak self] in
                 guard let self else { return }
@@ -2374,11 +2410,10 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             reject(id, code: "invalid_key", message: "Portable app-data keys must be 1-200 characters.")
             return
         }
-        if let stored = HTMLAppPortableDataStore.get(appID: appID, key: key) {
-            resolve(id, value: ["value": stored])
-        } else {
-            resolve(id, value: ["value": NSNull()])
-        }
+        do {
+            let stored = try HTMLAppPortableDataStore.allChecked(appID: appID)[key]
+            resolve(id, value: ["value": stored as Any? ?? NSNull()])
+        } catch { reject(id, code: "storage_read_failed", message: "Saved data could not be read. The original file was preserved.") }
     }
 
     private func portableDataSet(id: String, args: [String: Any]) {
@@ -2415,7 +2450,8 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
     }
 
     private func portableDataAll(id: String) {
-        resolve(id, value: ["values": HTMLAppPortableDataStore.all(appID: appID)])
+        do { resolve(id, value: ["values": try HTMLAppPortableDataStore.allChecked(appID: appID)]) }
+        catch { reject(id, code: "storage_read_failed", message: "Saved data could not be read. The original file was preserved.") }
     }
 
     private func startOfflineSpeech(id: String) async {
@@ -4479,6 +4515,14 @@ enum HTMLNativeAPIScript {
           onData: callback => { const handler = event => callback(event.detail); window.addEventListener('htmlapp:motion', handler); return () => window.removeEventListener('htmlapp:motion', handler); },
           pedometer: (days = 1) => call('motion.pedometer', { days: Number(days) }),
           altitude: () => call('motion.altitude')
+        },
+        nearby: {
+          start: (room, name) => call('nearby.start', {room, name}),
+          status: () => call('nearby.status'),
+          connect: id => call('nearby.connect', {id}),
+          send: text => call('nearby.send', {text}),
+          stop: () => call('nearby.stop'),
+          onEvent: callback => { const handler = event => callback(event.detail); window.addEventListener('htmlapp:nearby', handler); return () => window.removeEventListener('htmlapp:nearby', handler); }
         },
         bluetooth: {
           scan: (seconds = 6) => call('bluetooth.scan', { seconds: Number(seconds) }),

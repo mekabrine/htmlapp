@@ -647,6 +647,8 @@ struct HTMLWebView: UIViewRepresentable {
         private var launchObserver: NSObjectProtocol?
         private var lifecycleObservers: [NSObjectProtocol] = []
         private var pendingStateRestore: HTMLAppRuntimeSnapshot?
+        private var contentProcessTerminated = false
+        private var recoveryAttempts = 0
         private var offlineNoticePending = false
         private var offlineNoticeShown = false
 
@@ -701,8 +703,24 @@ struct HTMLWebView: UIViewRepresentable {
                 for (notificationName, state) in lifecycleNotifications {
                     let observer = NotificationCenter.default.addObserver(
                         forName: notificationName, object: nil, queue: .main
-                    ) { [weak webView] _ in
-                        webView?.evaluateJavaScript(
+                    ) { [weak self, weak webView] _ in
+                        guard let self, let webView else { return }
+                        if state == "active" {
+                            self.recoveryAttempts = 0
+                            if self.contentProcessTerminated {
+                                self.recoverContentProcess(in: webView)
+                                return
+                            }
+                            webView.evaluateJavaScript("document.readyState") { [weak self, weak webView] _, error in
+                                guard let self, let webView, (error as? WKError)?.code == .webContentProcessTerminated else { return }
+                                self.contentProcessTerminated = true
+                                self.recoverContentProcess(in: webView)
+                            }
+                        }
+                        if state == "inactive" || state == "background" {
+                            webView.evaluateJavaScript("window.__htmlappCaptureStateNow?.();")
+                        }
+                        webView.evaluateJavaScript(
                             "window.dispatchEvent(new CustomEvent('htmlapp:lifecycle',{detail:{state:'\(state)'}}));"
                         )
                     }
@@ -741,12 +759,46 @@ struct HTMLWebView: UIViewRepresentable {
             )
         }
 
+        // Native chrome can survive a WebKit content-process eviction.
+        // Rebuild from the canonical document, then restore bounded saved state.
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            contentProcessTerminated = true
+            nativeBridge?.shutdown()
+            nativeBridge = nil
+            localNetworkBridge?.shutdown()
+            localNetworkBridge = nil
+            if UIApplication.shared.applicationState == .active {
+                recoverContentProcess(in: webView)
+            }
+        }
+
+        private func recoverContentProcess(in webView: WKWebView) {
+            guard contentProcessTerminated, recoveryAttempts < 2,
+                  self.webView === webView, !lastHTML.isEmpty,
+                  let resources = webView.configuration.urlSchemeHandler(forURLScheme: HTMLAppResourceScheme.scheme) as? HTMLAppResourceScheme else { return }
+            contentProcessTerminated = false
+            recoveryAttempts += 1
+            nativeBridge?.shutdown()
+            localNetworkBridge?.shutdown()
+            nativeBridge = HTMLNativeAPIBridge(webView: webView, appID: appID, permissionCoordinator: nativePermissions)
+            localNetworkBridge = HTMLLocalNetworkBridge(webView: webView, permissionCoordinator: nativePermissions)
+            if appID != "PREVIEW" {
+                pendingStateRestore = HTMLAppRuntimeStateStore.latestInMemory(appID: appID) ?? pendingStateRestore
+            }
+            openingNavigation = resources.loadDocument(
+                documentForReload(originalHTML: lastHTML),
+                packageRuntime: HTMLAppDocumentMode.usesPackageRuntime(lastHTML),
+                into: webView, legacyBaseURL: SourceCache.shared.baseURL(appID: appID)
+            )
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             nativeBridge?.clearLiquidGlass()
             nativeBridge?.clearNativeTabs()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            contentProcessTerminated = false
             defer { finishOpeningNavigation(navigation, in: webView, succeeded: true) }
             (webView as? HTMLAppDisplayWebView)?.updateDisplay(force: true)
             applyAccessibleTextScale(to: webView)
@@ -798,6 +850,7 @@ struct HTMLWebView: UIViewRepresentable {
         }
 
         func shutdown() {
+            webView = nil
             openingNavigation = nil
             onInitialDocument = nil
             if let launchObserver { NotificationCenter.default.removeObserver(launchObserver) }

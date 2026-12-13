@@ -38,7 +38,9 @@ enum HTMLAppDocumentDatabase {
         }
         defer { sqlite3_finalize(statement) }
         var records: [[String: Any]] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        var status = sqlite3_step(statement)
+        while status == SQLITE_ROW {
+            defer { status = sqlite3_step(statement) }
             guard let collection = sqlite3_column_text(statement, 0),
                   let id = sqlite3_column_text(statement, 1),
                   let body = sqlite3_column_text(statement, 2),
@@ -46,6 +48,7 @@ enum HTMLAppDocumentDatabase {
                   let document = try? JSONSerialization.jsonObject(with: bytes) as? [String: Any] else { continue }
             records.append(["collection": String(cString: collection), "id": String(cString: id), "document": document])
         }
+        guard status == SQLITE_DONE else { throw NSError(domain: "HTMLAppDatabase", code: 26) }
         return ["format": "htmlapp.sqlite-json.v1", "records": records]
     }
 
@@ -154,11 +157,11 @@ enum HTMLAppDocumentDatabase {
         try? exportJSON(appID: appID)
     }
 
-    static func restorePortableSnapshot(appID: String, snapshot: [String: Any]) throws {
-        _ = try importJSON(appID: appID, payload: snapshot)
+    static func restorePortableSnapshot(appID: String, snapshot: [String: Any], replacing: Bool = false) throws {
+        _ = try importJSON(appID: appID, payload: snapshot, replacing: replacing)
     }
 
-    static func importJSON(appID: String, payload: [String: Any]) throws -> Int {
+    static func importJSON(appID: String, payload: [String: Any], replacing: Bool = false) throws -> Int {
         guard payload["format"] as? String == "htmlapp.sqlite-json.v1",
               let records = payload["records"] as? [[String: Any]],
               records.count <= 20000 else { throw NSError(domain: "HTMLAppDatabase", code: 11) }
@@ -174,6 +177,9 @@ enum HTMLAppDocumentDatabase {
         var committed = false
         defer {
             if !committed { sqlite3_exec(db, "ROLLBACK", nil, nil, nil) }
+        }
+        if replacing, sqlite3_exec(db, "DELETE FROM documents", nil, nil, nil) != SQLITE_OK {
+            throw NSError(domain: "HTMLAppDatabase", code: 27)
         }
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO documents(collection,id,body) VALUES(?,?,?)", -1, &statement, nil) == SQLITE_OK,
@@ -213,7 +219,7 @@ enum HTMLAppDocumentDatabase {
         let size = sqlite3_step(pageSize) == SQLITE_ROW ? Int64(sqlite3_column_int64(pageSize, 0)) : Int64.max
         sqlite3_finalize(pageCount)
         sqlite3_finalize(pageSize)
-        guard count * size <= 10 * 1024 * 1024 else {
+        guard count >= 0, size > 0, count <= (10 * 1024 * 1024) / size else {
             throw NSError(domain: "HTMLAppDatabase", code: 21)
         }
         guard sqlite3_exec(db, "COMMIT", nil, nil, nil) == SQLITE_OK else {
@@ -270,13 +276,16 @@ enum HTMLAppDocumentDatabase {
         }
         if method == "db.query" {
             var rows: [[String: Any]] = []
-            while sqlite3_step(statement) == SQLITE_ROW {
+            var status = sqlite3_step(statement)
+            while status == SQLITE_ROW {
+                defer { status = sqlite3_step(statement) }
                 guard let key = sqlite3_column_text(statement, 0),
                       let body = sqlite3_column_text(statement, 1),
                       let bytes = String(cString: body).data(using: .utf8),
                       let object = try? JSONSerialization.jsonObject(with: bytes) else { continue }
                 rows.append(["id": String(cString: key), "document": object])
             }
+            guard status == SQLITE_DONE else { throw NSError(domain: "HTMLAppDatabase", code: 26) }
             return ["items": rows, "cursor": rows.last?["id"] ?? NSNull()]
         }
         if method == "db.put" {
@@ -308,8 +317,9 @@ enum HTMLAppDocumentDatabase {
             return ["count": Int(sqlite3_column_int(statement, 0))]
         }
         if method == "db.get" {
+            if result == SQLITE_DONE { return NSNull() }
             guard result == SQLITE_ROW, let raw = sqlite3_column_text(statement, 0),
-                  let data = String(cString: raw).data(using: .utf8) else { return NSNull() }
+                  let data = String(cString: raw).data(using: .utf8) else { throw NSError(domain: "HTMLAppDatabase", code: 26) }
             return try JSONSerialization.jsonObject(with: data)
         }
         guard result == SQLITE_DONE else { throw NSError(domain: "HTMLAppDatabase", code: 8) }

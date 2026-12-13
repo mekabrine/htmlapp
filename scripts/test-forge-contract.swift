@@ -87,6 +87,9 @@ struct ForgeContractTests {
         precondition(!readable.recommendedCapabilities.contains { $0.hasPrefix("bluetooth.") })
         precondition(ForgeCapabilityPlan.infer("readable text").nativeMethods.isEmpty)
         precondition(ForgeCapabilityPlan.infer("use BLE").nativeMethods.contains("bluetooth.scan"))
+        let chat = ForgeCapabilityPlan.infer("make a bluetooth chatting app so other users with the same app can talk to me if we're close by")
+        precondition(chat.nativeMethods.contains("nearby.start") && chat.nativeMethods.contains("nearby.send"))
+        precondition(!chat.nativeMethods.contains("bluetooth.scan"))
         var targetsModel = model
         targetsModel.components = ["weekly-card", "monthly-card", "weekly-card", "ui", "weekly-summary"]
         targetsModel.screenIDs = []

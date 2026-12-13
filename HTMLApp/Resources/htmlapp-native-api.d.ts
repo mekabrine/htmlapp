@@ -122,6 +122,11 @@ export type HTMLAppNativeMethod =
   | 'music.noteOff'
   | 'music.noteOn'
   | 'music.stop'
+  | 'nearby.connect'
+  | 'nearby.send'
+  | 'nearby.start'
+  | 'nearby.status'
+  | 'nearby.stop'
   | 'network.allowedDomains'
   | 'network.request'
   | 'network.revokeDomain'
@@ -248,6 +253,7 @@ export type HTMLAppControlField = { id: string; title: string; disabled?: boolea
 );
 export type HTMLAppControlResult = { cancelled: true } | { cancelled: false; values: Record<string, boolean | number | string> };
 export interface HTMLAppNativeAPI {
+  nearby: { start(room: string, name: string): Promise<{active: boolean; peers: {id: string; name: string; connected: boolean}[]; connected: boolean}>; status(): Promise<{active: boolean; peers: {id: string; name: string; connected: boolean}[]; connected: boolean}>; connect(id: string): Promise<{ok: boolean}>; send(text: string): Promise<{ok: boolean}>; stop(): Promise<{stopped: boolean}>; onEvent(callback: (event: {type: string; id?: string; name?: string; text?: string; state?: string; message?: string; status?: unknown}) => void): () => void };
   readonly protocolVersion: number;
   call<T = unknown>(method: HTMLAppNativeMethod, args?: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<T>;
   capabilities: (() => Promise<HTMLAppNativeCapabilitySnapshot>) & {

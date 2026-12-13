@@ -126,6 +126,11 @@
     "music.noteOff",
     "music.noteOn",
     "music.stop",
+    "nearby.connect",
+    "nearby.send",
+    "nearby.start",
+    "nearby.status",
+    "nearby.stop",
     "network.allowedDomains",
     "network.request",
     "network.revokeDomain",
@@ -1620,6 +1625,65 @@
       "resultType": "unknown"
     },
     "music.stop": {
+      "minimumIOS": "16.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
+    "nearby.connect": {
+      "minimumIOS": "16.0",
+      "permission": "localNetwork",
+      "userInitiationRecommended": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "id": "string"
+      },
+      "requiredArguments": [
+        "id"
+      ],
+      "resultType": "unknown"
+    },
+    "nearby.send": {
+      "minimumIOS": "16.0",
+      "permission": "localNetwork",
+      "userInitiationRecommended": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "text": "string"
+      },
+      "requiredArguments": [
+        "text"
+      ],
+      "resultType": "unknown"
+    },
+    "nearby.start": {
+      "minimumIOS": "16.0",
+      "permission": "localNetwork",
+      "userInitiationRecommended": true,
+      "nativeCancellation": false,
+      "arguments": {
+        "room": "string",
+        "name": "string"
+      },
+      "requiredArguments": [
+        "room",
+        "name"
+      ],
+      "resultType": "unknown"
+    },
+    "nearby.status": {
+      "minimumIOS": "16.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
+    "nearby.stop": {
       "minimumIOS": "16.0",
       "permission": null,
       "userInitiationRecommended": false,

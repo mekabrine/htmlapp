@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.9.37"
-    static let compiledBuild = "142"
+    static let compiledVersion = "1.9.38"
+    static let compiledBuild = "143"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,9 +33,18 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "offline-libraries", title: "Libraries available offline",
-                  description: "Saved apps can load bundled libraries like Chart.js offline. When offline caching is enabled, HTMLApp also tries to save linked scripts and stylesheets as you open an app online.",
-                  symbol: "shippingbox", tint: .blue)
+            Entry(id: "resume", title: "Apps recover after backgrounding",
+                  description: "HTMLApp reloads the saved app if iOS terminates its web content process and restores available session state.",
+                  symbol: "arrow.clockwise", tint: .blue),
+            Entry(id: "nearby-chat", title: "Real nearby chat",
+                  description: "Forge can build foreground peer-to-peer text chat with shared room codes and native connection approval, using Apple's nearby networking.",
+                  symbol: "bubble.left.and.bubble.right", tint: .purple),
+            Entry(id: "ui-review", title: "Automatic UI refinement",
+                  description: "Configured UI specialists review new apps and edits by default unless you choose No. Failed visual changes preserve the working app.",
+                  symbol: "paintbrush", tint: .blue),
+            Entry(id: "reliability", title: "More reliable saved app data",
+                  description: "Improved storage error handling, SQLite backups, schema migrations and safer library changes.",
+                  symbol: "checkmark.shield", tint: .green)
         ]
     }
 }

@@ -5,10 +5,10 @@ import Foundation
 enum ForgeEditAcceptance {
     static func requiresNativeTabs(_ request: String) -> Bool {
         let text = request.lowercased()
-        let refersToNavigation = ["tab", "bottom navigation", "bottom bar", "navigation bar"]
-            .contains(where: text.contains)
-        let wantsSystemUI = ["native", "built-in", "built in", "system", "ios", "apple", "real tab"]
-            .contains(where: text.contains)
+        let refersToNavigation = text.range(of: #"\b(?:tabs?|tab bar|bottom navigation|bottom bar|navigation bar)\b"#, options: .regularExpression) != nil
+        let explicitlyNative = text.range(of: #"\b(?:native|built[- ]in|system|real tab)\b"#, options: .regularExpression) != nil
+        let visualOnly = ["ios style", "ios-style", "apple style", "apple-style", "looks like", "look like", "inspired", "styled like", "mimic"].contains(where: text.contains)
+        let wantsSystemUI = explicitlyNative || (!visualOnly && text.range(of: #"\b(?:ios|apple) tab(?:s| bar)?\b"#, options: .regularExpression) != nil)
         let explicitlyRejectsSystemUI = [
             "remove native", "without native", "don't use native", "do not use native",
             "no native tab", "remove built-in", "remove built in", "without system tabs"

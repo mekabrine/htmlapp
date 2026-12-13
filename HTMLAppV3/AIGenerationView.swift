@@ -352,7 +352,6 @@ struct AIGenerationView: View {
         }
         .onDisappear {
             showingUIReviewChoice = false
-            uiReviewAccepted = false
             if !session.isWorking {
                 preparedStyleTask?.cancel()
                 preparedStyleTask = nil
@@ -366,8 +365,8 @@ struct AIGenerationView: View {
         }
         .onChange(of: scenePhase) { value in
             if value != .active {
+                // Dismissing the choice is not an explicit decline.
                 showingUIReviewChoice = false
-                uiReviewAccepted = false
             }
             if value == .active && shortcutSource != "libraryMic" {
                 restoreCompletedBackgroundDraft()
@@ -489,10 +488,11 @@ struct AIGenerationView: View {
                     uiReviewAccepted = true
                     showingUIReviewChoice = false
                 }.buttonStyle(.borderedProminent)
-                Button("No — continue (\(uiReviewSeconds)s)", role: .cancel) {
+                Button("No — continue", role: .cancel) {
+                    uiReviewAccepted = false
                     showingUIReviewChoice = false
                 }.buttonStyle(.bordered)
-                Text("No is selected automatically after five seconds.").font(.footnote)
+                Text("Yes is selected automatically after \(uiReviewSeconds) seconds.").font(.footnote)
             }
             .padding(24)
             .presentationDetents([.medium])
@@ -1016,7 +1016,7 @@ struct AIGenerationView: View {
 
             if AISettingsStore.isUIOverhaulEnabled && !demoMode {
                 Section {
-                    Label("A UI specialist is available for the optional review after generation. Script changes are rejected.", systemImage: "paintbrush")
+                    Label("The configured UI specialist reviews completed apps and edits by default. Choose No to skip.", systemImage: "paintbrush")
                         .foregroundStyle(.secondary)
                 }
             }
@@ -2523,7 +2523,7 @@ struct AIGenerationView: View {
                         styleInstruction: chosen.buildInstruction
                     )
                 }
-                // Avoid the optional generic UI-overhaul pass restyling the chosen mockup.
+                // The specialist must preserve the chosen mockup's identity.
             }
             if !Task.isCancelled && session.errorMessage == nil {
                 await offerInitialUIReview(originalPrompt: designBrief)
@@ -2714,7 +2714,8 @@ Requested edit:
             ForgeTasteMemory.recordEditPreference(change)
             changePrompt = ""
             showingChange = true
-            uiPolishNotice = "This was a focused edit; no additional UI redesign was needed."
+            await offerInitialUIReview(originalPrompt: change)
+            session.persistCheckpoint()
             if session.errorMessage == nil && !Task.isCancelled {
                 await HTMLAppForgeCompletionFeedback.announce(edit: true)
                 HTMLAppForgeBackgroundNotice.completed(edit: true)
@@ -2724,14 +2725,14 @@ Requested edit:
     }
 
     private func offerInitialUIReview(originalPrompt: String) async {
-        guard !demoMode, existingApp == nil, scenePhase == .active else { return }
-        uiReviewAccepted = false
+        guard !demoMode, AISettingsStore.isUIOverhaulEnabled, !Task.isCancelled else { return }
+        uiReviewAccepted = true
         uiReviewSeconds = 5
-        showingUIReviewChoice = true
+        showingUIReviewChoice = scenePhase == .active
         session.isWorking = true
         session.phase = "Ready for an optional UI review"
-        // The timer belongs to this generation task; cancellation/disappearance
-        // dismisses the choice and can never start an unattended redesign.
+        // A configured specialist runs by default unless explicitly declined.
+        // The parent generation task still owns cancellation.
         while showingUIReviewChoice && uiReviewSeconds > 0 && !Task.isCancelled {
             do { try await Task.sleep(nanoseconds: 1_000_000_000) }
             catch { break }
@@ -2740,8 +2741,8 @@ Requested edit:
         showingUIReviewChoice = false
         session.isWorking = false
         session.phase = "Ready to review"
-        guard uiReviewAccepted, scenePhase == .active, !Task.isCancelled else { return }
-        ForgeConversationLog.append(conversationID, kind: "user", text: "Run another UI review and preserve the working functionality.")
+        guard uiReviewAccepted, !Task.isCancelled else { return }
+        ForgeConversationLog.append(conversationID, kind: "status", text: "Running configured UI review while preserving working functionality.")
         await runOptionalUIPolish(originalPrompt: originalPrompt)
     }
 
@@ -2832,15 +2833,30 @@ Requested edit:
             } else if let existingApp {
                 html = ForgeEditIconContext(existingApp.html).restoringIcons(in: html)
             }
+            var deployedCandidate: HTMLAppRuntimeBundle?
+            var previousBackend: HTMLAppRuntimeBundle?
+            func recoverBackendAfterFailure() async -> String {
+                guard let existingApp, let candidate = deployedCandidate, let previous = previousBackend else { return "" }
+                do {
+                    try await HTMLAppRuntimeBackend.recoverAfterFailedSave(localID: existingApp.id, candidate: candidate, previous: previous)
+                    return " The previous backend was retained or restored."
+                } catch {
+                    return " Backend recovery needs attention: " + error.localizedDescription
+                }
+            }
             do {
                 let backendIssues = ForgeBackendContract.issues(request: session.originalPrompt, html: html, required: session.runtimeBackendRequired) + ForgeWidgetTimeContract.issues(request: session.originalPrompt, html: html)
                 guard backendIssues.isEmpty else { throw HTMLAppBackendError(message: backendIssues.joined(separator: " "), status: 422) }
                 if HTMLAppBackendFeature.enabled, let bundle = try HTMLAppRuntimeBundle.extract(html) {
+                    if let existingApp { previousBackend = try await HTMLAppRuntimeBackend.currentOwnedBundle(localID: existingApp.id) }
+                    deployedCandidate = bundle
                     try await HTMLAppRuntimeBackend.deploy(localID: existingApp?.id ?? runtimeCreationID,
                         name: HTMLTools.title(in: html) ?? "My app", bundle: bundle)
                 }
             } catch {
-                if (error as? HTMLAppBackendError)?.status == 422, runtimeRepairAttempts < 2 {
+                let recovery = await recoverBackendAfterFailure()
+                if (error as? HTMLAppBackendError)?.status == 422, runtimeRepairAttempts < 2,
+                   !recovery.contains("needs attention") {
                     runtimeRepairAttempts += 1
                     let diagnostic = String(error.localizedDescription.prefix(1200))
                     await session.revise(change: "Repair the runtime bundle and matching frontend using the installed SDK contract. Preserve the app design and existing data. The server rejected the candidate: " + diagnostic)
@@ -2848,7 +2864,7 @@ Requested edit:
                     if session.errorMessage == nil { saveGeneratedApp() }
                     return
                 }
-                session.errorMessage = error.localizedDescription
+                session.errorMessage = error.localizedDescription + recovery
                 saving = false
                 return
             }
@@ -2864,7 +2880,8 @@ Requested edit:
                         editNote: session.lastEditSummary)
                 }
                 guard store.apps.contains(where: { $0.id == existingApp.id && $0.html == html }) else {
-                    session.errorMessage = store.errorMessage ?? "Could not save the edit. Your draft is available to retry."
+                    let recovery = await recoverBackendAfterFailure()
+                    session.errorMessage = (store.errorMessage ?? "Could not save the edit. Your draft is available to retry.") + recovery
                     saving = false
                     return
                 }
@@ -3082,8 +3099,9 @@ Requested edit:
             if session.phase == "Ready to review" {
                 recordRecoveredEdit(session.pendingCheckpointEdit)
                 clearRequestAttachments()
-                if existingApp == nil && unsavedEditHistory.isEmpty && !Task.isCancelled {
-                    await offerInitialUIReview(originalPrompt: session.refinedBrief)
+                if !Task.isCancelled {
+                    await offerInitialUIReview(originalPrompt: session.refinedBrief.isEmpty ? session.originalPrompt : session.refinedBrief)
+                    session.persistCheckpoint()
                 }
             }
             ForgeConversationLog.append(conversationID, kind: "assistant", text: session.errorMessage ?? "Background result received and foreground checks completed for \(session.streamedHTML.utf8.count) bytes of HTML/CSS/JavaScript.")
