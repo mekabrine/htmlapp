@@ -878,7 +878,16 @@ project = source("project.yml")
 settings = source("HTMLAppV3/AISettingsView.swift")
 library = source("HTMLAppV3/LibraryUI.swift")
 assert "HTMLApp-AI-App-Builder-SKILL.md" in project
-assert 'ShareLink(item: skillURL' in settings
+# Export actual Markdown bytes rather than the bundle URL on iOS 16.
+assert 'ShareLink(item: skillURL' not in settings
+assert 'private struct ForgeSkillExportDocument: FileDocument' in settings
+assert 'Data(contentsOf: url)' in settings
+assert 'FileWrapper(regularFileWithContents: bytes)' in settings
+assert '.fileExporter(isPresented: $exportingSkill' in settings
+assert 'defaultFilename: ForgeSkillExportDocument.filename' in settings
+assert 'static let filename = "HTMLApp-AI-App-Builder-SKILL.md"' in settings
+assert 'try bytes.write(to: destination, options: .atomic)' in settings
+assert 'SharePresenter.present(items: [destination])' in settings
 assert "callsOriginalServer" in library and "Use Website Import" in library
 assert "await store.importLocalHTML(payload, icon: icon)" in library
 assert "pendingImportURLs.count == 1" in source("HTMLAppV3/DataTransferView.swift")

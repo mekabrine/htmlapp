@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.9.39",
+    "summary": "Corrects Forge skill document export and sharing on older iOS versions.",
+    "changes": [
+      {
+        "title": "Forge skill file export",
+        "description": "Save the actual AI Builder Skill Markdown file to Files or share it directly, instead of exporting an internal file URL on older iOS versions.",
+        "symbol": "doc.badge.arrow.up",
+        "tint": "blue"
+      }
+    ]
+  },
+  {
     "version": "1.9.38",
     "summary": "Recovers terminated WebViews, adds consented nearby text chat, defaults configured Forge UI review to Yes, and hardens saved data.",
     "changes": [

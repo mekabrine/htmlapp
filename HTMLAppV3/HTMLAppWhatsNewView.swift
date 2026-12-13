@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.9.38"
-    static let compiledBuild = "143"
+    static let compiledVersion = "1.9.39"
+    static let compiledBuild = "144"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,18 +33,9 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "resume", title: "Apps recover after backgrounding",
-                  description: "HTMLApp reloads the saved app if iOS terminates its web content process and restores available session state.",
-                  symbol: "arrow.clockwise", tint: .blue),
-            Entry(id: "nearby-chat", title: "Real nearby chat",
-                  description: "Forge can build foreground peer-to-peer text chat with shared room codes and native connection approval, using Apple's nearby networking.",
-                  symbol: "bubble.left.and.bubble.right", tint: .purple),
-            Entry(id: "ui-review", title: "Automatic UI refinement",
-                  description: "Configured UI specialists review new apps and edits by default unless you choose No. Failed visual changes preserve the working app.",
-                  symbol: "paintbrush", tint: .blue),
-            Entry(id: "reliability", title: "More reliable saved app data",
-                  description: "Improved storage error handling, SQLite backups, schema migrations and safer library changes.",
-                  symbol: "checkmark.shield", tint: .green)
+            Entry(id: "forge-skill-export", title: "Forge skill file export",
+                  description: "Save the actual AI Builder Skill Markdown file to Files or share it directly, instead of exporting an internal file URL on older iOS versions.",
+                  symbol: "doc.badge.arrow.up", tint: .blue)
         ]
     }
 }

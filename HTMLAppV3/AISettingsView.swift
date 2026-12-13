@@ -1,6 +1,27 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// Export the bundled skill as document bytes, never as a serialized URL.
+private struct ForgeSkillExportDocument: FileDocument {
+    static let filename = "HTMLApp-AI-App-Builder-SKILL.md"
+    static let markdownType = UTType(filenameExtension: "md", conformingTo: .plainText) ?? .data
+    static var readableContentTypes: [UTType] { [markdownType] }
+    let bytes: Data
+
+    init(bytes: Data) { self.bytes = bytes }
+
+    init(configuration: ReadConfiguration) throws {
+        guard let bytes = configuration.file.regularFileContents else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        self.bytes = bytes
+    }
+
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper {
+        FileWrapper(regularFileWithContents: bytes)
+    }
+}
+
 struct AIConfigurationSettingsView: View {
     @AppStorage("htmlapp.aiBridge.enabled") private var aiBridgeEnabled = false
     @AppStorage("htmlapp.compactOutput.enabled") private var compactOutputEnabled = false
@@ -38,6 +59,46 @@ struct AIConfigurationSettingsView: View {
     @State private var musicImportChoices: [URL] = []
     @State private var choosingImportedTrack = false
     @State private var musicFileError: String?
+    @State private var skillExportDocument: ForgeSkillExportDocument?
+    @State private var exportingSkill = false
+    @State private var skillExportError: String?
+
+    private func skillBytes(from url: URL) throws -> Data {
+        let bytes = try Data(contentsOf: url)
+        guard !bytes.isEmpty, String(data: bytes, encoding: .utf8) != nil else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return bytes
+    }
+
+    private func saveSkill(_ url: URL) {
+        do {
+            skillExportDocument = ForgeSkillExportDocument(bytes: try skillBytes(from: url))
+            skillExportError = nil
+            exportingSkill = true
+        } catch {
+            skillExportError = "Could not prepare the AI builder skill: " + error.localizedDescription
+        }
+    }
+
+    private func shareSkill(_ url: URL) {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ForgeSkill-" + UUID().uuidString, isDirectory: true)
+        do {
+            let bytes = try skillBytes(from: url)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let destination = directory.appendingPathComponent(ForgeSkillExportDocument.filename)
+            try bytes.write(to: destination, options: .atomic)
+            skillExportError = nil
+            // UIKit receives a real file in a writable export location, not the bundle URL.
+            SharePresenter.present(items: [destination]) { _, _ in
+                try? FileManager.default.removeItem(at: directory)
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            skillExportError = "Could not share the AI builder skill: " + error.localizedDescription
+        }
+    }
 
     private func importMusic(_ selected: URL) {
         do {
@@ -106,8 +167,14 @@ struct AIConfigurationSettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if let skillURL = Bundle.main.url(forResource: "HTMLApp-AI-App-Builder-SKILL", withExtension: "md") {
-                    ShareLink(item: skillURL, preview: SharePreview("HTMLApp AI App Builder Skill")) {
-                        Label("Share or Save AI Builder Skill", systemImage: "square.and.arrow.up")
+                    Button { saveSkill(skillURL) } label: {
+                        Label("Save AI Builder Skill to Files", systemImage: "square.and.arrow.down")
+                    }
+                    Button { shareSkill(skillURL) } label: {
+                        Label("Share AI Builder Skill", systemImage: "square.and.arrow.up")
+                    }
+                    if let skillExportError {
+                        Text(skillExportError).font(.caption).foregroundStyle(.red)
                     }
                 } else {
                     Text("The AI builder skill is not included in this installation.")
@@ -333,6 +400,14 @@ struct AIConfigurationSettingsView: View {
                     apiURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                     coderModel.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 )
+            }
+        }
+        .fileExporter(isPresented: $exportingSkill,
+                      document: skillExportDocument,
+                      contentType: ForgeSkillExportDocument.markdownType,
+                      defaultFilename: ForgeSkillExportDocument.filename) { result in
+            if case .failure(let error) = result {
+                skillExportError = "Could not save the AI builder skill: " + error.localizedDescription
             }
         }
         .htmlAppFirstUseToasts()
