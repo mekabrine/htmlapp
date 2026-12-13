@@ -612,8 +612,16 @@ assert '.sheet(item: $storageManagementApp)' in library_source
 # Empty snapshots are meaningful revisions; cloud must send them.
 portable = source("HTMLAppV3/PortableAppDataStore.swift")
 icloud = source("HTMLAppV3/HTMLAppICloudSync.swift")
-assert "replace(appID: appID, values: [:])" in portable
-assert "Persist an explicit empty file" in portable
+# Check the actual checked clear path, not the obsolete unchecked wrapper or a comment.
+clear_wrapper = portable.split("static func clear(appID: String)", 1)[1].split("static func setChecked", 1)[0]
+checked_clear = portable.split("static func clearChecked(appID: String) throws", 1)[1].split("private static func persistChecked", 1)[0]
+checked_persist = portable.split("private static func persistChecked", 1)[1].split("static func allChecked", 1)[0]
+assert "try clearChecked(appID: appID)" in clear_wrapper
+assert "try loadChecked(appID: appID)" in checked_clear
+assert "try persistChecked([:], appID: appID)" in checked_clear
+assert checked_clear.index("try persistChecked([:], appID: appID)") < checked_clear.index("HTMLAppWidgetStore.updateFromPortableData")
+assert "try JSONEncoder().encode(values)" in checked_persist
+assert "try data.write(to: fileURL(appID: appID), options: .atomic)" in checked_persist
 assert "fm.fileExists(atPath: localURL.path)" in icloud
 assert "else if !values.isEmpty" not in icloud
 assert 'base.contains("FORGE CORE CONTRACT")' in source("HTMLAppV3/AIGenerationService.swift")
