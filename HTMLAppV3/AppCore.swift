@@ -390,7 +390,8 @@ private struct HTMLAppRunningCover: View {
 
 struct ForgeHandoff: Identifiable {
     enum Kind {
-        case build(prompt: String)
+        /// `contextAppID`: the app the person was in; its code is shared automatically.
+        case build(prompt: String, contextAppID: String?)
         case edit(app: SavedHTMLApp, change: String)
     }
     let id = UUID()

@@ -175,9 +175,15 @@ struct AIGenerationView: View {
     private let liveScreenContext: ForgeScreenContext?
     @State private var includeScreenImage = false
 
+    /// The app the person was in when they asked for a new app; Forge reads
+    /// its code without asking.
+    private let contextAppID: String?
+
     init(existingApp: SavedHTMLApp? = nil, initialPrompt: String = "",
          shortcutGenerationNonce: Int = 0, shortcutSource: String = "siri",
-         importedDraft: RemoteHTMLImportDraft? = nil, demoMode: Bool = false, initialEdit: String = "", initialAttachments: [ForgeAttachment] = [], liveScreenContext: ForgeScreenContext? = nil, autoSaveEdits: Bool = false) {
+         importedDraft: RemoteHTMLImportDraft? = nil, demoMode: Bool = false, initialEdit: String = "", initialAttachments: [ForgeAttachment] = [], liveScreenContext: ForgeScreenContext? = nil, autoSaveEdits: Bool = false,
+         contextAppID: String? = nil) {
+        self.contextAppID = existingApp == nil ? contextAppID : nil
         self.initialEdit = initialEdit
         self.autoSaveEdits = autoSaveEdits && existingApp != nil && !demoMode
         self.liveScreenContext = liveScreenContext
@@ -2251,7 +2257,8 @@ struct AIGenerationView: View {
     /// existing app hand off to that app's editor, everything else builds.
     private func routeRequestIfNeeded(_ text: String) -> Bool {
         let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !demoMode, existingApp == nil, importedDraft == nil, routedRequest != request,
+        // A build handed off from inside an app was already routed there.
+        guard !demoMode, existingApp == nil, importedDraft == nil, contextAppID == nil, routedRequest != request,
               ForgeIntentRouter.needsRouting(request, appNames: store.apps.map(\.name)) else { return false }
         routedRequest = request
         routingIntent = true
@@ -2277,10 +2284,11 @@ struct AIGenerationView: View {
         return true
     }
 
-    /// Edit requests that are really questions ("what does this button do?")
-    /// open a chat about this app instead of changing it.
-    private func routeEditQuestionIfNeeded(_ text: String) -> Bool {
-        guard !demoMode, routedRequest != text, ForgeIntentRouter.looksLikeQuestion(text) else { return false }
+    /// Inside an app, requests are edits first. Questions ("what does this
+    /// button do?") open a chat about this app, and clear requests for a new
+    /// app start a build that can read this app's code without asking.
+    private func routeInAppRequestIfNeeded(_ text: String) -> Bool {
+        guard !demoMode, routedRequest != text, ForgeIntentRouter.needsRoutingInApp(text) else { return false }
         routedRequest = text
         routingIntent = true
         let apps = store.apps
@@ -2293,6 +2301,8 @@ struct AIGenerationView: View {
             case .answer:
                 dictation.stop()
                 chatLaunch = ForgeChatLaunch(question: text, focusAppID: existingApp?.id)
+            case .build where existingApp != nil:
+                handOff(.build(prompt: text, contextAppID: existingApp?.id))
             case .edit(let appID) where appID != existingApp?.id && existingApp != nil:
                 if let app = store.apps.first(where: { $0.id == appID }) {
                     handOff(.edit(app: app, change: text))
@@ -2314,7 +2324,7 @@ struct AIGenerationView: View {
                 routedRequest = action.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { submitPromptGeneration() }
             } else {
-                handOff(.build(prompt: action.prompt))
+                handOff(.build(prompt: action.prompt, contextAppID: existingApp?.id))
             }
         case .edit:
             guard let appID = action.appID else { return }
@@ -2605,7 +2615,9 @@ struct AIGenerationView: View {
                 AIDebugTraceStore.shared.finish(outcome: outcome + (session.errorMessage.map { ": " + $0 } ?? ""))
             }
             connectLibraryForCrossApp()
-            await session.prepareCrossAppAccess(request: originalPrompt, excludingAppID: nil)
+            await session.prepareCrossAppAccess(request: originalPrompt,
+                                                currentApp: contextAppID.flatMap { id in store.apps.first { $0.id == id } },
+                                                editingCurrentApp: false)
             guard !Task.isCancelled else { return }
             let webReport: String
             var preplanned: AIPlanningResult?
@@ -2723,7 +2735,7 @@ struct AIGenerationView: View {
         if requestOfflineForgeIfNeeded(edit: true) { return }
         let requestedEdit = changePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !requestedEdit.isEmpty else { return }
-        if routeEditQuestionIfNeeded(requestedEdit) { return }
+        if routeInAppRequestIfNeeded(requestedEdit) { return }
         if questionedEdit != requestedEdit,
            ["not sure", "whatever you think", "something like", "you decide"].contains(where: { requestedEdit.lowercased().contains($0) }) {
             questionedEdit = requestedEdit
@@ -2801,7 +2813,9 @@ struct AIGenerationView: View {
             }
             guard !Task.isCancelled else { return }
             connectLibraryForCrossApp()
-            await session.prepareCrossAppAccess(request: change, excludingAppID: existingApp?.id)
+            await session.prepareCrossAppAccess(request: change, currentApp: existingApp.flatMap { app in
+                store.apps.first { $0.id == app.id } ?? app
+            }, editingCurrentApp: true)
             guard !Task.isCancelled else { return }
             let researchRequest = """
 Existing HTMLApp goal:

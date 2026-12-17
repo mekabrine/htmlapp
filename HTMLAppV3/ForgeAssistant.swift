@@ -42,6 +42,20 @@ enum ForgeIntentRouter {
         return buildOpeners.contains { lower.hasPrefix($0) } && !lower.hasSuffix("?")
     }
 
+    /// Inside an app, requests are edits unless they read as a question or
+    /// clearly ask for a separate, new app. Only those pay for routing.
+    static func needsRoutingInApp(_ text: String) -> Bool {
+        looksLikeQuestion(text) || mentionsNewApp(text)
+    }
+
+    static func mentionsNewApp(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let phrases = ["new app", "another app", "separate app", "different app", "second app", "an app that",
+                       "an app for", "an app to", "a app that", "make me an app", "build me an app", "create an app",
+                       "make an app", "build an app", "start over with a new"]
+        return phrases.contains { lower.contains($0) }
+    }
+
     /// Whether the new-app flow should ask the router.
     static func needsRouting(_ text: String, appNames: [String]) -> Bool {
         guard !isClearBuild(text) else { return false }
@@ -69,7 +83,7 @@ enum ForgeIntentRouter {
         - "edit": they want an EXISTING app changed (set app_id to that app's id).
         - "answer": they want information or advice without anything being built or changed: about their apps, how an app works, what Forge or HTMLApp can do, ideas, or how to do something.
         A polite request phrased as a question ("can you make a timer?", "could you add dark mode?") is build or edit, not answer.
-        \(focusApp.map { "The person is currently working on the app \"\($0.name)\" (id \($0.id)); \"it\", \"this\" and \"the app\" refer to it." } ?? "")
+        \(focusApp.map { "The person is using the app \"\($0.name)\" (id \($0.id))\($0.summary.isEmpty ? "" : ": " + String($0.summary.prefix(200))). \"It\", \"this\" and \"the app\" mean it. Strongly prefer \"edit\" with this app's id: choose \"build\" only when they clearly ask for a separate new app, and \"answer\" only when they want information without changing anything." } ?? "")
         Return only: <intent>{"intent":"build|edit|answer","app_id":""}</intent>
         """
         let user = "MESSAGE:\n\(text)\n\nTHEIR APPS:\n\(inventory.isEmpty ? "(none)" : inventory)"
@@ -302,7 +316,7 @@ final class ForgeChatSession: ObservableObject {
           <suggest_action>{"kind":"build","prompt":"full request to build"}</suggest_action>
           or <suggest_action>{"kind":"edit","app_id":"APP_ID","prompt":"the exact change"}</suggest_action>
         - Never claim you changed anything.
-        \(focus.map { "\nThe person opened this chat while working on \"\($0.name)\" (id \($0.id)); \"this app\" means it. Its source is included below." } ?? "")
+        \(focus.map { "\n" + ForgeCrossApp.appInfo($0, folder: folderName($0)) + "\nIts source is included below. You may ask only for its saved data." } ?? "")
 
         THEIR APPS:
         \(inventory.isEmpty ? "(no apps yet)" : inventory)

@@ -137,6 +137,35 @@ enum ForgeCrossApp {
                            options: .regularExpression) != nil
     }
 
+    /// Requests that may need the current app's saved entries, not just its code.
+    static func mightNeedSavedData(_ request: String) -> Bool {
+        let lower = request.lowercased()
+        let words = ["my data", "my entries", "entries", "records", "history", "what i saved", "i've saved",
+                     "i have saved", "logged", "my items", "existing items", "import", "migrate", "move my",
+                     "copy my", "stats", "statistics", "summary of", "summarize my", "totals", "so far",
+                     "how many", "how much", "my progress", "my notes", "my list", "what's in"]
+        return words.contains { lower.contains($0) }
+    }
+
+    /// Everything Forge should know about the app the person is in.
+    static func appInfo(_ app: SavedHTMLApp, folder: String?) -> String {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .short
+        var lines = [
+            "CURRENT APP (the person is using it right now; \"this app\", \"it\" and \"here\" mean it):",
+            "- id: \(app.id)",
+            "- name: \(app.name)"
+        ]
+        if !app.summary.isEmpty { lines.append("- description: \(String(app.summary.prefix(400)))") }
+        lines.append("- folder: \(folder ?? "none") · favorite: \(app.isFavorite == true ? "yes" : "no")")
+        lines.append("- created: \(formatter.string(from: app.createdAt)) · last edited: \(formatter.string(from: app.updatedAt))"
+                     + (app.lastOpenedAt.map { " · last opened: \(formatter.string(from: $0))" } ?? ""))
+        lines.append("- size: \(max(1, app.html.utf8.count / 1024)) KB")
+        if let source = app.websiteSourceURL, !source.isEmpty { lines.append("- saved from website: \(source)") }
+        return lines.joined(separator: "\n")
+    }
+
     struct InventoryItem: Encodable {
         let id: String
         let name: String
@@ -176,13 +205,24 @@ enum ForgeCrossApp {
     No other text.
     """
 
-    static func plannerUser(request: String, inventory: [InventoryItem]) -> String {
+    static func plannerUser(request: String, inventory: [InventoryItem], currentApp: String = "",
+                            currentAppID: String? = nil, editingCurrentApp: Bool = false) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         let json = (try? encoder.encode(inventory)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        var current = ""
+        if let currentAppID, !currentApp.isEmpty {
+            current = """
+
+            \(currentApp)
+            Forge \(editingCurrentApp ? "is editing this app, so its code is already in use" : "already has this app's code without asking").
+            For id \(currentAppID) you may request ONLY "data" (its saved entries), and only if the request needs the actual records. Never request code, edit or link for it.
+            """
+        }
         return """
         USER REQUEST:
         \(request)
+        \(current)
 
         THE USER'S OTHER APPS:
         \(json)

@@ -128,7 +128,8 @@ struct LibraryView: View {
         }
         .fullScreenCover(item: $libraryVoiceRequest) { request in
             AIGenerationView(initialPrompt: request.prompt, shortcutGenerationNonce: 1,
-                             shortcutSource: "libraryMic", initialAttachments: request.attachments)
+                             shortcutSource: "libraryMic", initialAttachments: request.attachments,
+                             contextAppID: request.contextAppID)
                 .environmentObject(store)
                 .interactiveDismissDisabled(true)
         }
@@ -143,7 +144,7 @@ struct LibraryView: View {
             }) { action in
                 switch action.kind {
                 case .build:
-                    store.forgeHandoff = ForgeHandoff(kind: .build(prompt: action.prompt))
+                    store.forgeHandoff = ForgeHandoff(kind: .build(prompt: action.prompt, contextAppID: nil))
                 case .edit:
                     if let app = store.apps.first(where: { $0.id == action.appID }) {
                         store.forgeHandoff = ForgeHandoff(kind: .edit(app: app, change: action.prompt))
@@ -160,13 +161,19 @@ struct LibraryView: View {
         }
         .onChange(of: store.forgeHandoff?.id) { _ in
             guard let handoff = store.forgeHandoff else { return }
-            // Let the previous Forge screen finish dismissing first.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+            // A running app is its own full-screen cover; close it so the new
+            // Forge screen can appear, then let each dismissal finish.
+            let closingRunner = store.runningApp != nil
+            if let current = store.runningApp {
+                NotificationCenter.default.post(name: Notification.Name("HTMLAppCaptureRuntimeState"), object: current.id)
+                store.runningApp = nil
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (closingRunner ? 1.3 : 0.7)) {
                 guard store.forgeHandoff?.id == handoff.id else { return }
                 store.forgeHandoff = nil
                 switch handoff.kind {
-                case .build(let prompt):
-                    libraryVoiceRequest = LibraryVoiceRequest(prompt: prompt, attachments: [])
+                case .build(let prompt, let contextAppID):
+                    libraryVoiceRequest = LibraryVoiceRequest(prompt: prompt, attachments: [], contextAppID: contextAppID)
                 case .edit:
                     forgeEditHandoff = handoff
                 }
@@ -1370,6 +1377,7 @@ private struct LibraryVoiceRequest: Identifiable {
     let id = UUID()
     let prompt: String
     let attachments: [ForgeAttachment]
+    var contextAppID: String? = nil
 }
 
 private struct LibraryCreateMicrophone: View {

@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.12.1",
+    "summary": "Forge understands the app you're in, prefers edits there, and asks for every permission up front.",
+    "changes": [
+      {
+        "title": "Forge knows the app you're in",
+        "description": "Inside an app, Forge gets its full details and treats what you say as an edit, unless you ask a question or clearly want a new app.",
+        "symbol": "app.badge",
+        "tint": "purple"
+      },
+      {
+        "title": "Approve once, then go",
+        "description": "Forge works out every permission it needs before it starts, so you approve them together and can put your phone down. Building or asking from inside an app uses its code automatically; its saved data still needs your OK.",
+        "symbol": "checkmark.shield.fill",
+        "tint": "green"
+      }
+    ]
+  },
+  {
     "version": "1.12.0",
     "summary": "Forge becomes one assistant that builds, edits or answers questions; app checks stop failing working apps; a separate data-link permission; roomier headers and a clearer case for HTMLApp over websites.",
     "changes": [

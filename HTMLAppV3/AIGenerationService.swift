@@ -105,6 +105,8 @@ final class AIGenerationSession: ObservableObject {
     private(set) var crossAppNeeds: [ForgeAppAccessNeed] = []
     private(set) var crossAppGrants: [String: ForgeAppAccessGrant] = [:]
     private var crossAppContext = ""
+    /// Full details of the app the person is in, given to every prompt.
+    private(set) var currentAppInfo = ""
     @Published private(set) var otherAppEdits: [ForgeOtherAppEdit] = []
     private var diffTask: Task<Void, Never>?
     @Published var refinedBrief = ""
@@ -462,6 +464,7 @@ final class AIGenerationSession: ObservableObject {
 
             IMPLEMENTATION BRIEF (advisory expansion; preserve the request's constraints):
             \(improved)
+            \(currentAppInfo.isEmpty ? "" : "\nThe person asked for this new app while using another app.\n" + currentAppInfo)
             \(crossAppContext)
             """
 
@@ -756,6 +759,7 @@ Requested edit:
 \(cleanChange)
 
 \(historyContext)
+\(currentAppInfo)
 \(crossAppContext)
 
 \(styleInstruction ?? "")
@@ -1772,35 +1776,67 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
 
     // MARK: Cross-app access
 
-    /// Runs before research and coding so every approval is asked up front.
-    /// Sends the planner only the app inventory (name, id, favorite, folder,
-    /// last used); code and data are read only after the user approves.
-    func prepareCrossAppAccess(request: String, excludingAppID: String?) async {
+    /// Runs before research and coding so every approval is asked at once,
+    /// up front; after that the person can leave while Forge works.
+    ///
+    /// `currentApp` is the app the person is in. When editing it, Forge may
+    /// only ask for its saved data. When building a new app or answering from
+    /// inside it, its code is included without asking (data still needs
+    /// approval). Other apps are matched from the inventory only (name, id,
+    /// favorite, folder, last used); their code and data are read only after
+    /// the person approves.
+    func prepareCrossAppAccess(request: String, currentApp: SavedHTMLApp? = nil, editingCurrentApp: Bool = false) async {
         crossAppNeeds = []
         crossAppGrants = [:]
         crossAppContext = ""
         otherAppEdits = []
         HTMLAppLinkStore.previewScopes = [:]
         HTMLAppLinkStore.previewNames = [:]
-        let apps = libraryApps().filter { $0.id != excludingAppID }
-        guard !apps.isEmpty,
-              ForgeCrossApp.mightReferenceOtherApps(request, appNames: apps.map(\.name)) else { return }
+        currentAppInfo = currentApp.map { ForgeCrossApp.appInfo($0, folder: libraryFolderName($0)) } ?? ""
+
+        var implicitNeeds: [ForgeAppAccessNeed] = []
+        if let currentApp, !editingCurrentApp {
+            crossAppGrants[currentApp.id] = ForgeAppAccessGrant(code: true)
+            implicitNeeds.append(ForgeAppAccessNeed(appID: currentApp.id, name: currentApp.name,
+                                                    icon: currentApp.resolvedIconData, folder: libraryFolderName(currentApp),
+                                                    wantsCode: true, wantsData: false, wantsEdit: false,
+                                                    reason: "You were using this app when you asked."))
+        }
+        let library = libraryApps()
+        let others = library.filter { $0.id != currentApp?.id }
+        let mentionsOthers = !others.isEmpty && ForgeCrossApp.mightReferenceOtherApps(request, appNames: others.map(\.name))
+        let mayNeedCurrentData = currentApp != nil && ForgeCrossApp.mightNeedSavedData(request)
         let config = AISettingsStore.configuration(for: .planner)
-        guard config.isConfigured else { return }
-        phase = "Checking your other apps"
-        let inventory = ForgeCrossApp.inventory(apps, folderName: libraryFolderName)
+        guard config.isConfigured, mentionsOthers || mayNeedCurrentData || (currentApp != nil && !editingCurrentApp) else {
+            finishPreflight(needs: implicitNeeds, apps: library)
+            return
+        }
+
+        phase = "Checking what Forge needs"
+        let inventory = ForgeCrossApp.inventory(others, folderName: libraryFolderName)
         let response: String
         do {
             response = try await AIProviderClient.complete(
                 config: config, system: ForgeCrossApp.plannerSystem,
-                messages: [("user", ForgeCrossApp.plannerUser(request: request, inventory: inventory))],
+                messages: [("user", ForgeCrossApp.plannerUser(request: request, inventory: inventory,
+                                                              currentApp: currentAppInfo, currentAppID: currentApp?.id,
+                                                              editingCurrentApp: editingCurrentApp))],
                 timeout: 60, maxTokens: 1_200, plannerRole: true)
         } catch {
             AIDebugTraceStore.shared.append("CROSS-APP PLAN", "Skipped: \(error.localizedDescription)")
+            finishPreflight(needs: implicitNeeds, apps: library)
             return
         }
         let needs: [ForgeAppAccessNeed] = ForgeCrossApp.parsePlan(response).compactMap { plan in
-            guard let app = apps.first(where: { $0.id == plan.id }) else { return nil }
+            if let currentApp, plan.id == currentApp.id {
+                // The current app: only its saved data ever needs a prompt.
+                guard plan.data == true else { return nil }
+                return ForgeAppAccessNeed(appID: currentApp.id, name: currentApp.name, icon: currentApp.resolvedIconData,
+                                          folder: libraryFolderName(currentApp), wantsCode: false, wantsData: true,
+                                          wantsEdit: false, wantsLink: false,
+                                          reason: (plan.reason ?? "").trimmed.isEmpty ? "To use what you've saved in this app." : (plan.reason ?? "").trimmed)
+            }
+            guard let app = others.first(where: { $0.id == plan.id }) else { return nil }
             let code = plan.code == true, data = plan.data == true, edit = plan.edit == true, link = plan.link == true
             guard code || data || edit || link else { return nil }
             return ForgeAppAccessNeed(appID: app.id, name: app.name, icon: app.resolvedIconData,
@@ -1808,9 +1844,12 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
                                       wantsData: data, wantsEdit: edit, wantsLink: link,
                                       reason: (plan.reason ?? "").trimmed.isEmpty ? "Needed for this request." : (plan.reason ?? "").trimmed)
         }
-        AIDebugTraceStore.shared.append("CROSS-APP PLAN", needs.isEmpty ? "No other apps needed."
+        AIDebugTraceStore.shared.append("CROSS-APP PLAN", needs.isEmpty ? "Nothing to ask for."
             : needs.map { "\($0.name): code \($0.wantsCode) data \($0.wantsData) edit \($0.wantsEdit) link \($0.wantsLink)" }.joined(separator: "\n"))
-        guard !needs.isEmpty, !Task.isCancelled else { return }
+        guard !needs.isEmpty, !Task.isCancelled else {
+            finishPreflight(needs: implicitNeeds, apps: library)
+            return
+        }
 
         phase = "Waiting for your approval"
         let grants = await withTaskCancellationHandler {
@@ -1821,13 +1860,28 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         } onCancel: {
             Task { @MainActor [weak self] in self?.resolveAccess([:]) }
         }
-        crossAppNeeds = needs
-        crossAppGrants = grants
         AIDebugTraceStore.shared.append("CROSS-APP APPROVAL", grants.isEmpty ? "User allowed nothing."
             : grants.map { "\($0.key): code \($0.value.code) data \($0.value.data) edit \($0.value.edit) link \($0.value.link)" }.joined(separator: "\n"))
-        guard !grants.isEmpty else { return }
-        crossAppContext = ForgeCrossApp.contextBlock(needs: needs, grants: grants, apps: apps)
-        for (appID, grant) in grants where grant.link {
+        for (appID, grant) in grants {
+            var merged = crossAppGrants[appID] ?? ForgeAppAccessGrant()
+            merged.code = merged.code || grant.code
+            merged.data = merged.data || grant.data
+            merged.edit = merged.edit || grant.edit
+            merged.link = merged.link || grant.link
+            crossAppGrants[appID] = merged
+        }
+        let implicitIDs = Set(implicitNeeds.map(\.appID))
+        finishPreflight(needs: implicitNeeds + needs.filter { !implicitIDs.contains($0.appID) || $0.wantsData }, apps: library)
+    }
+
+    private func finishPreflight(needs: [ForgeAppAccessNeed], apps: [SavedHTMLApp]) {
+        crossAppNeeds = needs
+        guard !crossAppGrants.isEmpty else { return }
+        // One context entry per app, even if it appears in two needs.
+        var seen = Set<String>()
+        let unique = needs.filter { seen.insert($0.appID).inserted }
+        crossAppContext = ForgeCrossApp.contextBlock(needs: unique, grants: crossAppGrants, apps: apps)
+        for (appID, grant) in crossAppGrants where grant.link {
             HTMLAppLinkStore.previewScopes[appID] = grant.edit ? [.read, .write] : [.read]
             HTMLAppLinkStore.previewNames[appID] = apps.first { $0.id == appID }?.name
         }
@@ -1870,6 +1924,7 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
 
     /// Clears cross-app state after the draft is saved or discarded.
     func finishCrossAppRun() {
+        currentAppInfo = ""
         crossAppNeeds = []
         crossAppGrants = [:]
         crossAppContext = ""

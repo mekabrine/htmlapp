@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.12.0"
-    static let compiledBuild = "148"
+    static let compiledVersion = "1.12.1"
+    static let compiledBuild = "149"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,18 +33,12 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "forge-assistant", title: "Forge is one assistant",
-                  description: "Ask Forge to build an app, change one you already have, or just answer a question. Questions open a short chat, and Forge asks before reading any app's code or data.",
-                  symbol: "bubble.left.and.bubble.right.fill", tint: .purple),
-            Entry(id: "reliable-checks", title: "App checks you can trust",
-                  description: "Checks run twice before reporting a problem, no longer fail when the test itself can't run, and keep your working app instead of showing an error for small layout findings.",
-                  symbol: "checkmark.seal.fill", tint: .green),
-            Entry(id: "link-permission", title: "Separate data link permission",
-                  description: "Letting an app use another app's data is now its own switch, apart from letting Forge read the code.",
-                  symbol: "arrow.left.arrow.right", tint: .orange),
-            Entry(id: "roomier-headers", title: "Roomier headers",
-                  description: "Onboarding and What's New put the title beside the icon, and the tutorial explains why an HTMLApp beats a website.",
-                  symbol: "rectangle.split.2x1", tint: .blue)
+            Entry(id: "in-app-forge", title: "Forge knows the app you're in",
+                  description: "Inside an app, Forge gets its full details and treats what you say as an edit, unless you ask a question or clearly want a new app.",
+                  symbol: "app.badge", tint: .purple),
+            Entry(id: "upfront-permissions", title: "Approve once, then go",
+                  description: "Forge works out every permission it needs before it starts, so you approve them together and can put your phone down. Building or asking from inside an app uses its code automatically; its saved data still needs your OK.",
+                  symbol: "checkmark.shield.fill", tint: .green)
         ]
     }
 }
