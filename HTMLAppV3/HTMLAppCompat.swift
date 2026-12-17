@@ -550,3 +550,41 @@ extension View {
         modifier(HTMLAppearAnimation(delay: delay))
     }
 }
+
+/// Icon tile on the left; eyebrow and a title that wraps to two lines on the
+/// right. Used by onboarding and What's New so the space beside the icon
+/// isn't wasted.
+struct HTMLIconTitleHeader: View {
+    let symbol: String
+    let tint: Color
+    var eyebrow: String? = nil
+    let title: String
+    var iconSize: CGFloat = 76
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            Image(systemName: symbol)
+                .font(.system(size: iconSize * 0.46, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: iconSize, height: iconSize)
+                .background(tint, in: RoundedRectangle(cornerRadius: iconSize * 0.24, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                if let eyebrow, !eyebrow.isEmpty {
+                    Text(eyebrow)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Text(title)
+                    .font(.title.bold())
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}

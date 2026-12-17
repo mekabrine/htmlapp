@@ -1,5 +1,35 @@
 [
   {
+    "version": "1.12.0",
+    "summary": "Forge becomes one assistant that builds, edits or answers questions; app checks stop failing working apps; a separate data-link permission; roomier headers and a clearer case for HTMLApp over websites.",
+    "changes": [
+      {
+        "title": "Forge is one assistant",
+        "description": "Ask Forge to build an app, change one you already have, or just answer a question. Questions open a short chat, and Forge asks before reading any app's code or data.",
+        "symbol": "bubble.left.and.bubble.right.fill",
+        "tint": "purple"
+      },
+      {
+        "title": "App checks you can trust",
+        "description": "Checks run twice before reporting a problem, no longer fail when the test itself can't run, and keep your working app instead of showing an error for small layout findings.",
+        "symbol": "checkmark.seal.fill",
+        "tint": "green"
+      },
+      {
+        "title": "Separate data link permission",
+        "description": "Letting an app use another app's data is now its own switch, apart from letting Forge read the code.",
+        "symbol": "arrow.left.arrow.right",
+        "tint": "orange"
+      },
+      {
+        "title": "Roomier headers",
+        "description": "Onboarding and What's New put the title beside the icon, and the tutorial explains why an HTMLApp beats a website.",
+        "symbol": "rectangle.split.2x1",
+        "tint": "blue"
+      }
+    ]
+  },
+  {
     "version": "1.11.0",
     "summary": "Freeze fix and streamed progress, a live voxel edit view, apps that work together with per-app approvals, custom keyboards, notification buttons, a choosable App Tester model, faster search and real device names in Nearby Transfer.",
     "changes": [

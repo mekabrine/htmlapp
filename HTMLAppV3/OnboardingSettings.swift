@@ -32,15 +32,10 @@ struct OnboardingView: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
-                        OnboardingHero(page: pages[page])
-                            .padding(.top, 28)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(pages[page].eyebrow)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            Text(pages[page].title)
-                                .font(.title.bold())
-                                .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 14) {
+                            HTMLIconTitleHeader(symbol: pages[page].symbol, tint: pages[page].tint,
+                                                eyebrow: pages[page].eyebrow, title: pages[page].title)
+                                .padding(.top, 24)
                             Text(pages[page].detail)
                                 .font(.body)
                                 .foregroundStyle(.secondary)
@@ -167,15 +162,20 @@ struct OnboardingView: View {
             ForgePipelineDemo()
             OnboardingTip(symbol: "forward.fill", text: "On slow internet, tap **Skip** next to an optional step — web research, the design pass or icon generation — and Forge keeps going without it.")
             OnboardingTip(symbol: "wand.and.stars", text: "Forge picks the visual style for you. Want something specific? Just say it in your idea: \u{201C}dark, neon, playful.\u{201D}")
+            OnboardingTip(symbol: "bubble.left.and.bubble.right.fill", text: "Forge is one assistant: ask it to **build** an app, **change** one you have, or just **ask a question** like \u{201C}which of my apps tracks spending?\u{201D} It asks before reading any app's code or data.")
         case .editing:
             OnboardingStep(number: 1, title: "Talk to change it", text: "While an app is open in Forge, drag the floating microphone onto the screen and say what to change. It applies and saves automatically.", symbol: "mic.fill", tint: .orange)
             OnboardingStep(number: 2, title: "Or type a careful edit", text: "Long-press an app › Edit with AI to review the change in a preview before saving.", symbol: "square.and.pencil", tint: .pink)
             OnboardingStep(number: 3, title: "Undo anything", text: "Every AI edit keeps the previous version. Restore it any time from the app's history.", symbol: "arrow.uturn.backward.circle.fill", tint: .teal)
         case .native:
+            WebsiteComparisonCard()
             DynamicIslandDemo()
-            OnboardingStep(number: 1, title: "Widgets & Live Activities", text: "Apps can publish Home and Lock Screen widgets and live order-tracker style updates in the Dynamic Island.", symbol: "rectangle.3.group.fill", tint: .green)
-            OnboardingStep(number: 2, title: "Real device features", text: "Camera, location, notifications, Health, NFC, Bluetooth, files and more — each app asks first.", symbol: "hand.raised.fill", tint: .blue)
-            OnboardingStep(number: 3, title: "You stay in control", text: "Long-press an app › Permissions to see and change exactly what it can use.", symbol: "lock.shield.fill", tint: .indigo)
+            OnboardingStep(number: 1, title: "Nothing to host or keep online", text: "No server, domain, sign-up or monthly bill. Each app is saved on your device and opens instantly, even in airplane mode.", symbol: "wifi.slash", tint: .green)
+            OnboardingStep(number: 2, title: "Things a browser can't do", text: "Home and Lock Screen widgets, Live Activities in the Dynamic Island, notification buttons, custom keyboards, Health, NFC, Bluetooth and background updates.", symbol: "rectangle.3.group.fill", tint: .blue)
+            OnboardingStep(number: 3, title: "Feels like a real app", text: "Full screen with no browser bars, native tabs and sheets, Liquid Glass, haptics, Face ID and its own Home Screen icon.", symbol: "iphone", tint: .indigo)
+            OnboardingStep(number: 4, title: "Private by default", text: "Your data stays on your device. Apps can't track you across sites, and each one asks before using the camera, location or another app's data.", symbol: "lock.shield.fill", tint: .teal)
+            OnboardingStep(number: 5, title: "Apps that work together", text: "With your permission, a budget app can read your shopping list app, or a widget can show data from several apps.", symbol: "link", tint: .orange)
+            OnboardingStep(number: 6, title: "Grows with you", text: "Change any app by talking to Forge, keep every version, and send updates to friends nearby without sharing a link.", symbol: "arrow.triangle.2.circlepath", tint: .purple)
         case .library:
             VStack(alignment: .leading, spacing: 14) {
                 Text("Choose your Library layout").font(.headline)
@@ -348,7 +348,7 @@ private enum OnboardingPage: Int, CaseIterable {
         case .welcome: return "Welcome to HTMLApp"
         case .forge: return "How Forge works"
         case .editing: return "Changing an app"
-        case .native: return "Native superpowers"
+        case .native: return "More than a web page"
         case .library: return "Your Library"
         case .sharing: return "Sharing"
         case .practice: return "Practice"
@@ -361,7 +361,7 @@ private enum OnboardingPage: Int, CaseIterable {
         case .welcome: return "Describe it. Get a real app."
         case .forge: return "Watch it build, step by step"
         case .editing: return "Edit by talking"
-        case .native: return "More than a web page"
+        case .native: return "Why not just make a website?"
         case .library: return "Everything in one place"
         case .sharing: return "Share, update, export"
         case .practice: return "Try it yourself"
@@ -374,7 +374,7 @@ private enum OnboardingPage: Int, CaseIterable {
         case .welcome: return "HTMLApp turns ideas into apps that run on your iPhone and iPad — no coding needed."
         case .forge: return "Forge plans your idea, looks up what it needs, designs it and tests it before you see it."
         case .editing: return "Say what to change and Forge updates the app and saves it."
-        case .native: return "Apps get widgets, Live Activities, notifications and real device features."
+        case .native: return "A website lives in a browser tab and needs hosting to stay online. An HTMLApp is a real app on your iPhone and iPad."
         case .library: return "Folders, favorites, search and quick actions for every app."
         case .sharing: return "Send apps to friends nearby, export code, or back everything up."
         case .practice: return "A safe sandbox that never touches your Library."
@@ -409,16 +409,67 @@ private enum OnboardingPage: Int, CaseIterable {
     }
 }
 
-private struct OnboardingHero: View {
-    let page: OnboardingPage
+/// Honest side-by-side: "Limited" where websites can partly do something
+/// (offline caching, web push) rather than claiming they can't.
+private struct WebsiteComparisonCard: View {
+    private enum Support { case yes, limited, no }
+    private let rows: [(String, Support)] = [
+        ("Works fully offline", .limited),
+        ("No hosting, domain or server", .no),
+        ("Home & Lock Screen widgets", .no),
+        ("Live Activities & Dynamic Island", .no),
+        ("Notifications with buttons", .limited),
+        ("Health, NFC, Bluetooth, keyboards", .no),
+        ("Data stays on your device", .limited),
+        ("Change it by talking", .no)
+    ]
 
     var body: some View {
-        Image(systemName: page.symbol)
-            .font(.system(size: 34, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 72, height: 72)
-            .background(page.tint, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .accessibilityHidden(true)
+        VStack(spacing: 0) {
+            HStack {
+                Text("").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Website").frame(width: 70)
+                Text("HTMLApp").frame(width: 70)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.bottom, 8)
+            ForEach(rows.indices, id: \.self) { index in
+                HStack {
+                    Text(rows[index].0)
+                        .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    mark(rows[index].1).frame(width: 70)
+                    mark(.yes).frame(width: 70)
+                }
+                .padding(.vertical, 7)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(rows[index].0): website \(label(rows[index].1)), HTMLApp yes")
+                if index < rows.count - 1 { Divider() }
+            }
+        }
+        .padding(16)
+        .htmlGlassCard(cornerRadius: 18)
+    }
+
+    @ViewBuilder private func mark(_ support: Support) -> some View {
+        switch support {
+        case .yes:
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .limited:
+            Text("Limited").font(.caption2.weight(.semibold)).foregroundStyle(.orange)
+        case .no:
+            Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+        }
+    }
+
+    private func label(_ support: Support) -> String {
+        switch support {
+        case .yes: return "yes"
+        case .limited: return "limited"
+        case .no: return "no"
+        }
     }
 }
 

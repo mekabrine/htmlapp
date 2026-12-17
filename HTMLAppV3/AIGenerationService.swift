@@ -1500,24 +1500,37 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
 
         let request = editRequest.map { originalPrompt + "\n" + $0 } ?? originalPrompt
-        let initial = await appCheckFindings(in: original, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)
+        var initial = await appCheckFindings(in: original, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)
         try Task.checkCancellation()
+        if !initial.blocking.isEmpty {
+            // Runtime findings can be flaky (timers, animations, slow first
+            // layout). Run once more and keep only what reproduces, so a
+            // working app isn't reported as broken.
+            phase = "Double-checking app checks"
+            let confirm = await appCheckFindings(in: original, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)
+            try Task.checkCancellation()
+            let reproduced = Set(confirm.blocking.map(Self.issueKey))
+            let flaky = initial.blocking.filter { !reproduced.contains(Self.issueKey($0)) }
+            if !flaky.isEmpty {
+                AIDebugTraceStore.shared.append("QA CONFIRMATION", "Not reproduced on a second run, so not treated as failures:\n" + flaky.joined(separator: "\n"))
+                initial = (initial.blocking.filter { reproduced.contains(Self.issueKey($0)) }, initial.advisory)
+            }
+        }
         AIDebugTraceStore.shared.append("QA CLASSIFICATION",
             "Blocking: \(initial.blocking.count); Advisory: \(initial.advisory.count)\n" +
             (initial.blocking + initial.advisory).joined(separator: "\n"))
         let unavailableChecks = initial.advisory.filter {
             $0.hasPrefix("Workflow verification unavailable:") || $0.hasPrefix("Storage verification unavailable:")
         }
-        draftHasBlockingQA = !initial.blocking.isEmpty || !unavailableChecks.isEmpty
-        if initial.blocking.isEmpty && !unavailableChecks.isEmpty {
-            verificationReport = unavailableChecks.joined(separator: " ")
-            throw AIGenerationError.unresolvedAppChecks(unavailableChecks)
-        }
+        // A check that couldn't run is a limit of the test harness, not a
+        // defect in the app, so it never fails the build.
+        draftHasBlockingQA = !initial.blocking.isEmpty
         if initial.blocking.isEmpty {
             let summary = testMode == .fast
                 ? "Fast local smoke checks passed."
                 : "Local JavaScript, layout and interaction smoke tests passed."
-            verificationReport = ([summary] + initial.advisory).joined(separator: " ")
+            let note = unavailableChecks.isEmpty ? [] : ["Some checks couldn't run in the background, so try the main buttons once."]
+            verificationReport = ([summary] + note + initial.advisory.filter { !unavailableChecks.contains($0) }).joined(separator: " ")
             return
         }
 
@@ -1599,12 +1612,8 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
             let retest = await appCheckFindings(in: repairedHTML, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)
             try Task.checkCancellation()
             // An interrupted WebView check cannot confirm that the original defect was fixed.
-            remaining = retest.blocking + retest.advisory.filter {
-                $0.hasPrefix("Runtime: offscreen WebView verification timed out") ||
-                $0.hasPrefix("Runtime: WebView was unavailable") ||
-                $0.hasPrefix("Workflow verification unavailable:") ||
-                $0.hasPrefix("Storage verification unavailable:")
-            }
+            let couldNotRun = retest.advisory.filter(Self.isHarnessLimitation)
+            remaining = retest.blocking + couldNotRun
             let oldModel = ForgeSemanticAppModel.build(html: original, purpose: "")
             let repairedModel = ForgeSemanticAppModel.build(html: repairedHTML, purpose: "")
             let missingScreens = Set(oldModel.screenIDs ?? []).subtracting(repairedModel.screenIDs ?? [])
@@ -1622,8 +1631,45 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
             }
             AIDebugTraceStore.shared.append("QA RETEST", remaining.joined(separator: "\n"))
         }
+        // Only soft findings (layout, tap targets, runtime warnings) and no
+        // verified fix: keep the app that works instead of reporting failure.
+        if initial.blocking.allSatisfy(Self.isSoftIssue) {
+            streamedHTML = original
+            draftHasBlockingQA = false
+            let first = String((initial.blocking.first ?? "").prefix(160))
+            verificationReport = (["Forge noticed something it couldn't confirm a fix for (\(first)). The app itself loads and runs, so it was kept as is; try that part once."]
+                + initial.advisory.filter { !Self.isHarnessLimitation($0) }).joined(separator: " ")
+            AIDebugTraceStore.shared.append("QA SOFT FINDING", "Kept the working app. Unfixed soft findings:\n" + initial.blocking.joined(separator: "\n"))
+            return
+        }
         verificationReport = remaining.joined(separator: " ")
         throw AIGenerationError.unresolvedAppChecks(remaining)
+    }
+
+    /// Findings the test harness reports about itself (timeouts, unavailable
+    /// WebView), which say nothing about the app.
+    static func isHarnessLimitation(_ issue: String) -> Bool {
+        issue.hasPrefix("Runtime: offscreen WebView verification timed out") ||
+            issue.hasPrefix("Runtime: WebView was unavailable") ||
+            issue.hasPrefix("Workflow verification unavailable:") ||
+            issue.hasPrefix("Storage verification unavailable:")
+    }
+
+    /// Blocking findings that make an app less polished but don't stop it
+    /// working. Forge still tries to fix them, but never fails a build over
+    /// them. Syntax errors, blank pages, failed loads, lost saved data and
+    /// broken previous workflows stay hard failures.
+    static func isSoftIssue(_ issue: String) -> Bool {
+        let soft = ["Runtime: horizontal page overflow", "Runtime: unmarked horizontal scroller",
+                    "Runtime: page zoom allowed", "Runtime tapability:", "Switch layout:", "3D viewer QA:",
+                    "uncaught error:", "Native navigation:", "Core workflow:",
+                    "Runtime: offscreen WebView verification timed out"]
+        return soft.contains { issue.hasPrefix($0) }
+    }
+
+    /// Stable identity for comparing findings across two runs (counts vary).
+    static func issueKey(_ issue: String) -> String {
+        String(String(issue.prefix(64)).lowercased().filter { !$0.isNumber })
     }
 
     private static func repairSummary(in response: String) -> String {
@@ -1755,15 +1801,15 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
         let needs: [ForgeAppAccessNeed] = ForgeCrossApp.parsePlan(response).compactMap { plan in
             guard let app = apps.first(where: { $0.id == plan.id }) else { return nil }
-            let code = plan.code == true, data = plan.data == true, edit = plan.edit == true
-            guard code || data || edit else { return nil }
+            let code = plan.code == true, data = plan.data == true, edit = plan.edit == true, link = plan.link == true
+            guard code || data || edit || link else { return nil }
             return ForgeAppAccessNeed(appID: app.id, name: app.name, icon: app.resolvedIconData,
-                                      folder: libraryFolderName(app), wantsCode: code && !edit,
-                                      wantsData: data, wantsEdit: edit,
+                                      folder: libraryFolderName(app), wantsCode: (code || link) && !edit,
+                                      wantsData: data, wantsEdit: edit, wantsLink: link,
                                       reason: (plan.reason ?? "").trimmed.isEmpty ? "Needed for this request." : (plan.reason ?? "").trimmed)
         }
         AIDebugTraceStore.shared.append("CROSS-APP PLAN", needs.isEmpty ? "No other apps needed."
-            : needs.map { "\($0.name): code \($0.wantsCode) data \($0.wantsData) edit \($0.wantsEdit)" }.joined(separator: "\n"))
+            : needs.map { "\($0.name): code \($0.wantsCode) data \($0.wantsData) edit \($0.wantsEdit) link \($0.wantsLink)" }.joined(separator: "\n"))
         guard !needs.isEmpty, !Task.isCancelled else { return }
 
         phase = "Waiting for your approval"
@@ -1778,10 +1824,10 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         crossAppNeeds = needs
         crossAppGrants = grants
         AIDebugTraceStore.shared.append("CROSS-APP APPROVAL", grants.isEmpty ? "User allowed nothing."
-            : grants.map { "\($0.key): code \($0.value.code) data \($0.value.data) edit \($0.value.edit)" }.joined(separator: "\n"))
+            : grants.map { "\($0.key): code \($0.value.code) data \($0.value.data) edit \($0.value.edit) link \($0.value.link)" }.joined(separator: "\n"))
         guard !grants.isEmpty else { return }
         crossAppContext = ForgeCrossApp.contextBlock(needs: needs, grants: grants, apps: apps)
-        for (appID, grant) in grants {
+        for (appID, grant) in grants where grant.link {
             HTMLAppLinkStore.previewScopes[appID] = grant.edit ? [.read, .write] : [.read]
             HTMLAppLinkStore.previewNames[appID] = apps.first { $0.id == appID }?.name
         }

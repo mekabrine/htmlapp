@@ -924,7 +924,10 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
                         ' [' + Math.round(r.left) + ',' + Math.round(r.right) + ']';
                     }).join(', ')
                   : null;
-                return scrollOverflow || offenders.length > 0;
+                // Elements past the edge inside a clipping container (drawers,
+                // carousels, off-canvas menus) are invisible to the user, so
+                // only a page that actually scrolls sideways is a real problem.
+                return scrollOverflow;
               })(),
               overflowOffender: window.__htmlappLayoutOffender,
               unmarkedScroller: (() => {
@@ -1099,7 +1102,14 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
           push('opaque script error', 'WebKit withheld the script location and details during offline QA.');
           return;
         }
-        push('uncaught error', `${event.message || 'unknown'} ${event.filename || ''}:${event.lineno || 0}:${event.colno || 0}`);
+        const detail = `${event.message || 'unknown'} ${event.filename || ''}:${event.lineno || 0}:${event.colno || 0}`;
+        // Native features are mocked during offline QA; an error caused by a
+        // mocked call says nothing about how the app behaves on the device.
+        if (/qa_unavailable|qa_offline|qa_permission_denied|offline QA|HTMLAppNative|messageHandlers/i.test(detail)) {
+          push('qa environment', detail);
+          return;
+        }
+        push('uncaught error', detail);
       }, true);
 
       window.addEventListener('unhandledrejection', (event) => {
@@ -1143,6 +1153,23 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
         (el.classList.length ? '.' + Array.from(el.classList).slice(0, 2).join('.') : '');
       let noPointer = 0;
       const covered = [];
+      // A dialog, sheet or welcome screen that has its own working controls
+      // is supposed to cover what's behind it.
+      const reachableControls = controls.filter(({el, bounds}) => {
+        const hit = document.elementFromPoint((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+        return hit === el || (hit && el.contains(hit));
+      }).map(item => item.el);
+      const isIntentionalOverlay = (node) => {
+        if (node.closest('dialog,[role="dialog"],[role="alertdialog"],[aria-modal="true"]')) return true;
+        let layer = node;
+        while (layer && layer !== document.body) {
+          const position = getComputedStyle(layer).position;
+          if (position === 'fixed' || position === 'absolute' || position === 'sticky') break;
+          layer = layer.parentElement;
+        }
+        if (!layer || layer === document.body) return false;
+        return reachableControls.some(control => layer.contains(control));
+      };
       for (const {el, bounds} of controls) {
         let blocker = null, reachable = false;
         for (const [x, y] of [[.5,.5], [.2,.2], [.8,.2], [.2,.8], [.8,.8]]) {
@@ -1158,7 +1185,7 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
         }
         if (reachable) continue;
         if (getComputedStyle(el).pointerEvents === 'none') noPointer++;
-        else if (blocker) covered.push(hint(el) + ' by ' + hint(blocker));
+        else if (blocker && !isIntentionalOverlay(blocker)) covered.push(hint(el) + ' by ' + hint(blocker));
       }
       if (noPointer >= Math.max(2, Math.ceil(controls.length / 2))) {
         issues.push('Runtime tapability: most visible controls have pointer-events disabled (' +

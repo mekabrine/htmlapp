@@ -101,6 +101,10 @@ struct AIGenerationView: View {
     @State private var questionResolved = false
     @State private var questionForEdit = false
     @State private var questionedEdit = ""
+    // Forge as one assistant: route each request to build, edit or answer.
+    @State private var chatLaunch: ForgeChatLaunch?
+    @State private var routedRequest: String?
+    @State private var routingIntent = false
     @State private var generationRequestLogged = false
     @State private var lastStyleRequest = ""
     @State private var venueCandidates: [HTMLAppPlaceLookup.Place] = []
@@ -190,6 +194,26 @@ struct AIGenerationView: View {
 
     var body: some View {
         dictationPage
+        .overlay {
+            if routingIntent {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Understanding your request…").font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .htmlGlassCapsule()
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .animation(HTMLAppMotion.snappy, value: routingIntent)
+        .sheet(item: $chatLaunch) { launch in
+            ForgeChatView(launch: launch, apps: store.apps, folderName: { app in
+                store.folders.first { $0.id == app.folderID }?.name ?? app.folderName
+            }) { action in
+                handleChatAction(action)
+            }
+        }
         .onChange(of: session.refinedBrief) { brief in
             if !brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 milestones.add(.plan, "App plan ready", bytes: brief.utf8.count, key: "prompt-plan")
@@ -1222,6 +1246,7 @@ struct AIGenerationView: View {
         }
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if requestOfflineForgeIfNeeded(edit: false) { return }
+        if routeRequestIfNeeded(prompt) { return }
         let showStyles = ForgeStylePicking.isEnabled &&
             (shortcutSource == "libraryMic" ? libraryVoiceStylePreviews : stylePickerEnabled)
         if showStyles && existingApp == nil && !demoMode {
@@ -2220,6 +2245,98 @@ struct AIGenerationView: View {
         submitPromptGeneration()
     }
 
+    // MARK: One assistant
+
+    /// New-app requests: questions open a chat, requests to change an
+    /// existing app hand off to that app's editor, everything else builds.
+    private func routeRequestIfNeeded(_ text: String) -> Bool {
+        let request = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !demoMode, existingApp == nil, importedDraft == nil, routedRequest != request,
+              ForgeIntentRouter.needsRouting(request, appNames: store.apps.map(\.name)) else { return false }
+        routedRequest = request
+        routingIntent = true
+        let apps = store.apps
+        generationTask = Task { @MainActor in
+            let intent = await ForgeIntentRouter.route(request, apps: apps, focusApp: nil)
+            routingIntent = false
+            guard !Task.isCancelled else { return }
+            switch intent {
+            case .build:
+                submitPromptGeneration()
+            case .answer:
+                dictation.stop()
+                chatLaunch = ForgeChatLaunch(question: request, focusAppID: nil)
+            case .edit(let appID):
+                if let app = store.apps.first(where: { $0.id == appID }) {
+                    handOff(.edit(app: app, change: request))
+                } else {
+                    submitPromptGeneration()
+                }
+            }
+        }
+        return true
+    }
+
+    /// Edit requests that are really questions ("what does this button do?")
+    /// open a chat about this app instead of changing it.
+    private func routeEditQuestionIfNeeded(_ text: String) -> Bool {
+        guard !demoMode, routedRequest != text, ForgeIntentRouter.looksLikeQuestion(text) else { return false }
+        routedRequest = text
+        routingIntent = true
+        let apps = store.apps
+        let focus = existingApp
+        generationTask = Task { @MainActor in
+            let intent = await ForgeIntentRouter.route(text, apps: apps, focusApp: focus)
+            routingIntent = false
+            guard !Task.isCancelled else { return }
+            switch intent {
+            case .answer:
+                dictation.stop()
+                chatLaunch = ForgeChatLaunch(question: text, focusAppID: existingApp?.id)
+            case .edit(let appID) where appID != existingApp?.id && existingApp != nil:
+                if let app = store.apps.first(where: { $0.id == appID }) {
+                    handOff(.edit(app: app, change: text))
+                } else {
+                    applyAIChange()
+                }
+            default:
+                applyAIChange()
+            }
+        }
+        return true
+    }
+
+    private func handleChatAction(_ action: ForgeChatAction) {
+        switch action.kind {
+        case .build:
+            if existingApp == nil {
+                prompt = action.prompt
+                routedRequest = action.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { submitPromptGeneration() }
+            } else {
+                handOff(.build(prompt: action.prompt))
+            }
+        case .edit:
+            guard let appID = action.appID else { return }
+            if appID == existingApp?.id {
+                changePrompt = action.prompt
+                routedRequest = action.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+                showingChange = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { applyAIChange() }
+            } else if let app = store.apps.first(where: { $0.id == appID }) {
+                handOff(.edit(app: app, change: action.prompt))
+            }
+        }
+    }
+
+    /// Closes this screen and lets the Library open the right one.
+    private func handOff(_ kind: ForgeHandoff.Kind) {
+        generationTask?.cancel()
+        dictation.stop()
+        store.forgeHandoff = ForgeHandoff(kind: kind)
+        dismiss()
+    }
+
     private func startForgeActivity(edit: Bool) {
         guard forgeActivityJobID == nil else { return }
         styleMusicRun = nil
@@ -2606,6 +2723,7 @@ struct AIGenerationView: View {
         if requestOfflineForgeIfNeeded(edit: true) { return }
         let requestedEdit = changePrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !requestedEdit.isEmpty else { return }
+        if routeEditQuestionIfNeeded(requestedEdit) { return }
         if questionedEdit != requestedEdit,
            ["not sure", "whatever you think", "something like", "you decide"].contains(where: { requestedEdit.lowercased().contains($0) }) {
             questionedEdit = requestedEdit
@@ -3012,7 +3130,7 @@ Requested edit:
                 skipped.append(current.name)
             }
         }
-        for (appID, grant) in session.crossAppGrants {
+        for (appID, grant) in session.crossAppGrants where grant.link {
             guard let provider = store.apps.first(where: { $0.id == appID }) else { continue }
             HTMLAppLinkStore.grant(consumer: savedID, consumerName: savedName,
                                    provider: appID, providerName: provider.name,

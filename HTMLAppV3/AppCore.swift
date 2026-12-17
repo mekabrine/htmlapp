@@ -388,6 +388,15 @@ private struct HTMLAppRunningCover: View {
     }
 }
 
+struct ForgeHandoff: Identifiable {
+    enum Kind {
+        case build(prompt: String)
+        case edit(app: SavedHTMLApp, change: String)
+    }
+    let id = UUID()
+    let kind: Kind
+}
+
 struct SavedHTMLApp: Identifiable, Codable, Hashable, Sendable {
     var id: String
     var name: String
@@ -437,6 +446,9 @@ final class AppStore: ObservableObject {
     @Published private(set) var libraryLoaded = false
     @Published var lockScreenVoiceCreatePresented = false
     @Published var pendingSwitchApp: SavedHTMLApp?
+    /// Set by Forge when a request turns out to be for a different screen
+    /// (edit another app, or build a new one from a chat). The Library opens it.
+    @Published var forgeHandoff: ForgeHandoff?
     private var switchRequest: UUID?
     @Published var pendingWebClipGuideApp: SavedHTMLApp?
     @Published var pendingWebClipProfileURL: URL?

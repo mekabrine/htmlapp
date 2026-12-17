@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.11.0"
-    static let compiledBuild = "147"
+    static let compiledVersion = "1.12.0"
+    static let compiledBuild = "148"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,30 +33,18 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "forge-voxels", title: "See Forge working",
-                  description: "A voxel square shows every edit as it happens: green for added lines, red for removed, yellow for changed. A status line says whether code is arriving or Forge is waiting on the AI.",
-                  symbol: "cube", tint: .green),
-            Entry(id: "forge-freeze-fix", title: "No more freezing",
-                  description: "Long repairs no longer freeze HTMLApp, and every AI step now streams so progress never goes silent.",
-                  symbol: "bolt.horizontal", tint: .orange),
-            Entry(id: "cross-app", title: "Apps that work together",
-                  description: "Ask Forge to connect apps, like a budget that reads your shopping list. You approve code, data and edit access for each app up front, and private data is clearly marked.",
-                  symbol: "link", tint: .orange),
-            Entry(id: "keyboards", title: "Custom keyboards",
-                  description: "Forge can build a real iOS keyboard you can turn on in Settings and use in any app.",
-                  symbol: "keyboard", tint: .purple),
-            Entry(id: "notification-actions", title: "Notification buttons",
-                  description: "App notifications can have buttons like Mark Done that work without opening the app.",
-                  symbol: "bell.badge", tint: .red),
-            Entry(id: "app-tester", title: "Choose the App Tester model",
-                  description: "Pick which AI tests and diagnoses your apps in AI Settings.",
-                  symbol: "checkmark.shield", tint: .teal),
-            Entry(id: "faster-search", title: "Faster, smarter search",
-                  description: "Library search finds words inside your apps, ignores accents and handles several words.",
-                  symbol: "magnifyingglass", tint: .blue),
-            Entry(id: "nearby-name", title: "Your real device name",
-                  description: "Nearby Transfer now uses the name from Settings automatically.",
-                  symbol: "iphone.radiowaves.left.and.right", tint: .cyan)
+            Entry(id: "forge-assistant", title: "Forge is one assistant",
+                  description: "Ask Forge to build an app, change one you already have, or just answer a question. Questions open a short chat, and Forge asks before reading any app's code or data.",
+                  symbol: "bubble.left.and.bubble.right.fill", tint: .purple),
+            Entry(id: "reliable-checks", title: "App checks you can trust",
+                  description: "Checks run twice before reporting a problem, no longer fail when the test itself can't run, and keep your working app instead of showing an error for small layout findings.",
+                  symbol: "checkmark.seal.fill", tint: .green),
+            Entry(id: "link-permission", title: "Separate data link permission",
+                  description: "Letting an app use another app's data is now its own switch, apart from letting Forge read the code.",
+                  symbol: "arrow.left.arrow.right", tint: .orange),
+            Entry(id: "roomier-headers", title: "Roomier headers",
+                  description: "Onboarding and What's New put the title beside the icon, and the tutorial explains why an HTMLApp beats a website.",
+                  symbol: "rectangle.split.2x1", tint: .blue)
         ]
     }
 }
@@ -73,16 +61,9 @@ struct HTMLAppWhatsNewView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 36, weight: .medium))
-                            .foregroundStyle(.white)
-                            .frame(width: 76, height: 76)
-                            .background(Color.indigo, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .padding(.bottom, 8)
-
-                        Text("What’s new in \(version)")
-                            .font(.largeTitle.bold())
-                            .minimumScaleFactor(0.8)
+                        HTMLIconTitleHeader(symbol: "sparkles", tint: .indigo,
+                                            title: "What’s new in \(version)")
+                            .padding(.bottom, 4)
                         Text("VERSION \(version) · BUILD \(HTMLAppReleaseNotes.installedBuild)")
                             .font(.caption.weight(.bold).monospacedDigit())
                             .foregroundStyle(.secondary)

@@ -42,6 +42,8 @@ struct LibraryView: View {
     @State private var showAddOptions = false
     @State private var showGenerator = false
     @State private var libraryVoiceRequest: LibraryVoiceRequest?
+    @State private var forgeEditHandoff: ForgeHandoff?
+    @State private var askForgeLaunch: ForgeChatLaunch?
     @State private var checkedInterruptedForgeThisLaunch = false
     @State private var remoteHTMLDraft: RemoteHTMLImportDraft?
     @State private var remoteImportWorking = false
@@ -134,6 +136,41 @@ struct LibraryView: View {
             AIGenerationView(importedDraft: draft)
                 .environmentObject(store)
                 .interactiveDismissDisabled(true)
+        }
+        .sheet(item: $askForgeLaunch) { launch in
+            ForgeChatView(launch: launch, apps: store.apps, folderName: { app in
+                store.folders.first { $0.id == app.folderID }?.name ?? app.folderName
+            }) { action in
+                switch action.kind {
+                case .build:
+                    store.forgeHandoff = ForgeHandoff(kind: .build(prompt: action.prompt))
+                case .edit:
+                    if let app = store.apps.first(where: { $0.id == action.appID }) {
+                        store.forgeHandoff = ForgeHandoff(kind: .edit(app: app, change: action.prompt))
+                    }
+                }
+            }
+        }
+        .fullScreenCover(item: $forgeEditHandoff) { handoff in
+            if case .edit(let app, let change) = handoff.kind {
+                AIGenerationView(existingApp: app, initialEdit: change)
+                    .environmentObject(store)
+                    .interactiveDismissDisabled(true)
+            }
+        }
+        .onChange(of: store.forgeHandoff?.id) { _ in
+            guard let handoff = store.forgeHandoff else { return }
+            // Let the previous Forge screen finish dismissing first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                guard store.forgeHandoff?.id == handoff.id else { return }
+                store.forgeHandoff = nil
+                switch handoff.kind {
+                case .build(let prompt):
+                    libraryVoiceRequest = LibraryVoiceRequest(prompt: prompt, attachments: [])
+                case .edit:
+                    forgeEditHandoff = handoff
+                }
+            }
         }
         .fullScreenCover(item: $aiEditorApp) { app in
             AIGenerationView(existingApp: app).environmentObject(store).interactiveDismissDisabled(true)
@@ -278,6 +315,7 @@ struct LibraryView: View {
         }
         .confirmationDialog("What would you like to do?", isPresented: $showAddOptions, titleVisibility: .visible) {
             Button("Make an App with AI") { showGenerator = true }
+            Button("Ask Forge a Question") { askForgeLaunch = ForgeChatLaunch(question: "", focusAppID: nil) }
             Button("Save a Website") { showWebsiteImporter = true }
             Button("Write HTML Code") { editor = .new }
             Button("Import HTML Files") { importingFile = true }
