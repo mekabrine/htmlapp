@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.10.1"
-    static let compiledBuild = "146"
+    static let compiledVersion = "1.11.0"
+    static let compiledBuild = "147"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,15 +33,30 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "cleaner-design", title: "A cleaner look",
-                  description: "The build screen, tutorial, Library and Settings drop the glows and gradients for a calmer, simpler design.",
-                  symbol: "paintbrush", tint: .gray),
-            Entry(id: "stretchy-glass", title: "Stretchy glass",
-                  description: "Glass controls and cards now squish and stretch when you touch them, including glass inside your apps.",
-                  symbol: "hand.tap", tint: .blue),
-            Entry(id: "nearby-preview", title: "See apps before you accept",
-                  description: "Nearby Transfer always sends a picture of the app's home screen, so you know what you're getting before you accept.",
-                  symbol: "photo", tint: .cyan)
+            Entry(id: "forge-voxels", title: "See Forge working",
+                  description: "A voxel square shows every edit as it happens: green for added lines, red for removed, yellow for changed. A status line says whether code is arriving or Forge is waiting on the AI.",
+                  symbol: "cube", tint: .green),
+            Entry(id: "forge-freeze-fix", title: "No more freezing",
+                  description: "Long repairs no longer freeze HTMLApp, and every AI step now streams so progress never goes silent.",
+                  symbol: "bolt.horizontal", tint: .orange),
+            Entry(id: "cross-app", title: "Apps that work together",
+                  description: "Ask Forge to connect apps, like a budget that reads your shopping list. You approve code, data and edit access for each app up front, and private data is clearly marked.",
+                  symbol: "link", tint: .orange),
+            Entry(id: "keyboards", title: "Custom keyboards",
+                  description: "Forge can build a real iOS keyboard you can turn on in Settings and use in any app.",
+                  symbol: "keyboard", tint: .purple),
+            Entry(id: "notification-actions", title: "Notification buttons",
+                  description: "App notifications can have buttons like Mark Done that work without opening the app.",
+                  symbol: "bell.badge", tint: .red),
+            Entry(id: "app-tester", title: "Choose the App Tester model",
+                  description: "Pick which AI tests and diagnoses your apps in AI Settings.",
+                  symbol: "checkmark.shield", tint: .teal),
+            Entry(id: "faster-search", title: "Faster, smarter search",
+                  description: "Library search finds words inside your apps, ignores accents and handles several words.",
+                  symbol: "magnifyingglass", tint: .blue),
+            Entry(id: "nearby-name", title: "Your real device name",
+                  description: "Nearby Transfer now uses the name from Settings automatically.",
+                  symbol: "iphone.radiowaves.left.and.right", tint: .cyan)
         ]
     }
 }

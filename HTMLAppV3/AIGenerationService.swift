@@ -90,7 +90,23 @@ final class AIGenerationSession: ObservableObject {
             }
         }
     }
-    @Published var streamedHTML = ""
+    @Published var streamedHTML = "" {
+        didSet { recordSourceChange(from: oldValue) }
+    }
+    /// Live added / removed / edited line counts and data heartbeat.
+    @Published var editPulse = ForgeEditPulse()
+
+    // Cross-app access. The view supplies the library; Forge asks before
+    // reading any other app and keeps approved edits until the user saves.
+    var libraryApps: () -> [SavedHTMLApp] = { [] }
+    var libraryFolderName: (SavedHTMLApp) -> String? = { _ in nil }
+    @Published var accessPrompt: ForgeAppAccessPrompt?
+    private var accessContinuation: CheckedContinuation<[String: ForgeAppAccessGrant], Never>?
+    private(set) var crossAppNeeds: [ForgeAppAccessNeed] = []
+    private(set) var crossAppGrants: [String: ForgeAppAccessGrant] = [:]
+    private var crossAppContext = ""
+    @Published private(set) var otherAppEdits: [ForgeOtherAppEdit] = []
+    private var diffTask: Task<Void, Never>?
     @Published var refinedBrief = ""
     @Published var description = ""
     @Published var iconScript = ""
@@ -315,6 +331,7 @@ final class AIGenerationSession: ObservableObject {
     }
 
     func generate(prompt: String, originalUserPrompt: String? = nil, researchReport: String = "", preplanned: AIPlanningResult? = nil, fromVoice: Bool = false, preserveIcon: Bool = false, attachments: [ForgeAttachment]? = nil) async {
+        editPulse = ForgeEditPulse()
         let inputs = attachments ?? []
         await ForgeAttachmentContext.$images.withValue(inputs) {
             await generateWithAttachments(prompt: prompt + ForgeAttachment.textContext(inputs),
@@ -445,6 +462,7 @@ final class AIGenerationSession: ObservableObject {
 
             IMPLEMENTATION BRIEF (advisory expansion; preserve the request's constraints):
             \(improved)
+            \(crossAppContext)
             """
 
             // Pre-design an icon while the coding model streams. An invalid
@@ -469,8 +487,12 @@ final class AIGenerationSession: ObservableObject {
             var lastProgressAt = Date.distantPast
             var lastPublishedByteCount = 0
             var progressTail = ""
+            var pulseLines = 0
+            var pulseBytes = 0
+            var lastPulseAt = Date()
             streamedSection = "css"
             sectionByteCounts = [:]
+            editPulse.beginRequest()
             do {
                 let stream = try await AIProviderClient.stream(
                     config: config,
@@ -481,6 +503,8 @@ final class AIGenerationSession: ObservableObject {
                     try Task.checkCancellation()
                     full += piece
                     receivedBytes += piece.utf8.count
+                    pulseBytes += piece.utf8.count
+                    pulseLines += ForgeLineDiff.newlineCount(piece)
                     progressTail += piece
                     if progressTail.utf8.count > 12_000 {
                         progressTail = String(progressTail.suffix(8_000))
@@ -488,6 +512,11 @@ final class AIGenerationSession: ObservableObject {
 
                     let now = Date()
                     if now.timeIntervalSince(lastProgressAt) >= 0.2 {
+                        editPulse.receive(bytes: pulseBytes, over: now.timeIntervalSince(lastPulseAt), at: now)
+                        editPulse.record(.added, count: pulseLines)
+                        pulseBytes = 0
+                        pulseLines = 0
+                        lastPulseAt = now
                         streamedSection = Self.sectionForLatestStream(progressTail, fallback: streamedSection)
                         sectionByteCounts[streamedSection, default: 0] += max(0, receivedBytes - lastPublishedByteCount)
                         lastPublishedByteCount = receivedBytes
@@ -551,6 +580,7 @@ final class AIGenerationSession: ObservableObject {
             }
             guard !final.html.trimmed.isEmpty else { throw AIGenerationError.missingHTML }
             apply(final, partial: false)
+            collectOtherAppEdits(from: full)
             let modulePlan = AIHTMLAgent.value("htmlapp_modules", in: full)
             if !modulePlan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 phase = "Building app modules"
@@ -603,6 +633,7 @@ final class AIGenerationSession: ObservableObject {
     }
 
     func revise(change: String, researchReport: String = "", historyContext: String = "", styleInstruction: String? = nil, attachments: [ForgeAttachment]? = nil) async {
+        editPulse = ForgeEditPulse()
         let inputs = attachments ?? []
         await ForgeAttachmentContext.$images.withValue(inputs) {
             await reviseWithAttachments(change: change + ForgeAttachment.textContext(inputs),
@@ -725,15 +756,18 @@ Requested edit:
 \(cleanChange)
 
 \(historyContext)
+\(crossAppContext)
 
 \(styleInstruction ?? "")
 """
-            let response = try await AIProviderClient.complete(
+            let response = try await streamedCompletion(
                 config: config,
                 system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
-                messages: [("user", user)]
+                messages: [("user", user)],
+                liveKind: .changed
             )
-            let initialOutput = AIHTMLAgent.parse(response)
+            collectOtherAppEdits(from: response)
+            let initialOutput = AIHTMLAgent.parse(ForgeCrossApp.removingOtherAppPatches(response))
             // The edit contract returns a concise one-sentence edit summary.
             // Fall back to a meaningful description of the requested change.
             let concise = AIHTMLAgent.value("edit_summary", in: response)
@@ -761,7 +795,7 @@ Requested edit:
                 let reviewNotes = (try? await ForgeEditOutcomeReview.issues(
                     before: editSource.html, after: streamedHTML,
                     contract: editContract.implementationBrief,
-                    config: AISettingsStore.configuration(for: .verifier)
+                    config: AISettingsStore.testerConfiguration
                 )) ?? []
                 if !reviewNotes.isEmpty {
                     // Semantic review is useful guidance, but model judgment is
@@ -790,7 +824,7 @@ Requested edit:
                 let outcomeIssues = (try? await ForgeEditOutcomeReview.issues(
                     before: editSource.html, after: streamedHTML,
                     contract: editContract.implementationBrief,
-                    config: AISettingsStore.configuration(for: .verifier)
+                    config: AISettingsStore.testerConfiguration
                 )) ?? []
                 if !outcomeIssues.isEmpty {
                     AIDebugTraceStore.shared.append("EDIT REPAIR ADVISORY",
@@ -843,7 +877,7 @@ Requested edit:
                 let outcomeIssues = (try? await ForgeEditOutcomeReview.issues(
                     before: editSource.html, after: streamedHTML,
                     contract: editContract.implementationBrief,
-                    config: AISettingsStore.configuration(for: .verifier)
+                    config: AISettingsStore.testerConfiguration
                 )) ?? []
                 if !outcomeIssues.isEmpty {
                     AIDebugTraceStore.shared.append("POST-QA EDIT ADVISORY",
@@ -963,13 +997,12 @@ REQUESTED CHANGE:
 
 Return a corrected, minimal <htmlapp_patch> whose SEARCH blocks each match exactly once in the current source. Do not use Markdown fences. Do not change unrelated behavior.
 """
-        let retryResponse = try await AIProviderClient.complete(
+        let retryResponse = try await streamedCompletion(
             config: config,
             system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
             messages: [("user", retryUser)],
-            timeout: 120,
             maxTokens: 8000,
-            retryOnTransient: true
+            liveKind: .changed
         )
         output = AIHTMLAgent.parse(retryResponse)
         application = apply(output)
@@ -998,13 +1031,12 @@ LAST PATCH FAILURE:
 
 Preserve all unrelated features, storage keys, APIs, navigation, data schemas, permissions, widgets/background definitions, and working behavior. Apply only the requested change. Return the normal HTMLApp response format with one complete <htmlapp_code> document and no Markdown fences.
 """
-        let replacementResponse = try await AIProviderClient.complete(
+        let replacementResponse = try await streamedCompletion(
             config: config,
             system: AIHTMLAgent.systemPrompt(research: lastResearch),
             messages: [("user", replacementUser)],
-            timeout: 180,
-            maxTokens: 16000,
-            retryOnTransient: true
+            maxTokens: 32000,
+            liveKind: .changed
         )
         let replacementOutput = AIHTMLAgent.parse(replacementResponse)
         guard !replacementOutput.html.trimmed.isEmpty else { throw AIGenerationError.invalidPatch }
@@ -1191,19 +1223,17 @@ Preserve all unrelated features, storage keys, APIs, navigation, data schemas, p
         var partial = AIHTMLAgent.parsePartial(fullResponse)
         guard !partial.html.trimmed.isEmpty else {
             phase = "Repairing AI output"
-            let repaired = try await AIHTMLAgent.recoverGeneration(
-                response: fullResponse,
-                brief: brief,
-                research: lastResearch,
-                config: config
-            )
+            let prompt = AIHTMLAgent.recoveryPrompt(response: fullResponse, brief: brief, research: lastResearch)
+            let repaired = try await streamedCompletion(config: config, system: prompt.system,
+                                                        messages: [("user", prompt.user)], liveKind: .changed)
             return AIHTMLAgent.parse(repaired)
         }
 
         for _ in 0..<2 {
             phase = "Continuing unfinished generation"
-            let continuation = try await AIProviderClient.complete(
+            let continuation = try await streamedCompletion(
                 config: config,
+                acceptPartial: true,
                 system: systemPrompt,
                 messages: [
                     ("user", brief),
@@ -1213,6 +1243,7 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
 """)
                 ]
             )
+            guard !continuation.trimmed.isEmpty else { break }
             fullResponse += continuation
             partial = AIHTMLAgent.parsePartial(fullResponse)
             apply(partial, partial: true)
@@ -1221,14 +1252,20 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
 
         phase = "Repairing incomplete output"
-        let repaired = try await AIHTMLAgent.recoverGeneration(
-            response: fullResponse,
-            brief: brief,
-            research: lastResearch,
-            config: config
-        )
+        let prompt = AIHTMLAgent.recoveryPrompt(response: fullResponse, brief: brief, research: lastResearch)
+        let repaired = try await streamedCompletion(config: config, system: prompt.system,
+                                                    messages: [("user", prompt.user)], liveKind: .changed)
         let parsed = AIHTMLAgent.parse(repaired)
         if !parsed.html.trimmed.isEmpty { return parsed }
+        // Last resort: close any open tags in the streamed draft so the user
+        // keeps a working preview instead of losing the whole run.
+        let closed = HTMLStreamRepair.previewDocument(partial.html)
+        if closed.count > 2_000, closed.range(of: "</html>", options: .caseInsensitive) != nil {
+            AIDebugTraceStore.shared.append("RECOVERY FALLBACK", "Recovery returned no HTML; kept the closed partial draft.")
+            var fallback = partial
+            fallback.html = closed
+            return fallback
+        }
         throw AIGenerationError.missingHTML
     }
 
@@ -1489,9 +1526,9 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         // Keep the candidate separate until it passes the same checks as the original.
         // QUICK changes generation routing, but a confirmed failure still uses both configured roles.
         let iconContext = ForgeEditIconContext(original)
-        let (planner, coder) = ForgeRunOptions.$quick.withValue(false) {
-            (AISettingsStore.configuration(for: .planner), AISettingsStore.configuration(for: .coder))
-        }
+        // The App Tester role diagnoses failed checks; the user can pick its model in Settings.
+        let tester = AISettingsStore.testerConfiguration
+        let coder = ForgeRunOptions.$quick.withValue(false) { AISettingsStore.configuration(for: .coder) }
         guard coder.isConfigured else { throw AIGenerationError.notConfigured }
         var repairEvidence = lastResearch
         if ForgeCurrentPlace.requestsWalkingRoute(request) {
@@ -1510,7 +1547,7 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         do {
             plan = try await AIHTMLAgent.planQARepair(
                 html: iconContext.html, request: request, issues: initial.blocking,
-                previousFailure: previousFailure, runtimeDiagnostics: runtimeDiagnostics, config: planner)
+                previousFailure: previousFailure, runtimeDiagnostics: runtimeDiagnostics, config: tester)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -1687,6 +1724,191 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
     }
 
+    // MARK: Cross-app access
+
+    /// Runs before research and coding so every approval is asked up front.
+    /// Sends the planner only the app inventory (name, id, favorite, folder,
+    /// last used); code and data are read only after the user approves.
+    func prepareCrossAppAccess(request: String, excludingAppID: String?) async {
+        crossAppNeeds = []
+        crossAppGrants = [:]
+        crossAppContext = ""
+        otherAppEdits = []
+        HTMLAppLinkStore.previewScopes = [:]
+        HTMLAppLinkStore.previewNames = [:]
+        let apps = libraryApps().filter { $0.id != excludingAppID }
+        guard !apps.isEmpty,
+              ForgeCrossApp.mightReferenceOtherApps(request, appNames: apps.map(\.name)) else { return }
+        let config = AISettingsStore.configuration(for: .planner)
+        guard config.isConfigured else { return }
+        phase = "Checking your other apps"
+        let inventory = ForgeCrossApp.inventory(apps, folderName: libraryFolderName)
+        let response: String
+        do {
+            response = try await AIProviderClient.complete(
+                config: config, system: ForgeCrossApp.plannerSystem,
+                messages: [("user", ForgeCrossApp.plannerUser(request: request, inventory: inventory))],
+                timeout: 60, maxTokens: 1_200, plannerRole: true)
+        } catch {
+            AIDebugTraceStore.shared.append("CROSS-APP PLAN", "Skipped: \(error.localizedDescription)")
+            return
+        }
+        let needs: [ForgeAppAccessNeed] = ForgeCrossApp.parsePlan(response).compactMap { plan in
+            guard let app = apps.first(where: { $0.id == plan.id }) else { return nil }
+            let code = plan.code == true, data = plan.data == true, edit = plan.edit == true
+            guard code || data || edit else { return nil }
+            return ForgeAppAccessNeed(appID: app.id, name: app.name, icon: app.resolvedIconData,
+                                      folder: libraryFolderName(app), wantsCode: code && !edit,
+                                      wantsData: data, wantsEdit: edit,
+                                      reason: (plan.reason ?? "").trimmed.isEmpty ? "Needed for this request." : (plan.reason ?? "").trimmed)
+        }
+        AIDebugTraceStore.shared.append("CROSS-APP PLAN", needs.isEmpty ? "No other apps needed."
+            : needs.map { "\($0.name): code \($0.wantsCode) data \($0.wantsData) edit \($0.wantsEdit)" }.joined(separator: "\n"))
+        guard !needs.isEmpty, !Task.isCancelled else { return }
+
+        phase = "Waiting for your approval"
+        let grants = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<[String: ForgeAppAccessGrant], Never>) in
+                accessContinuation = continuation
+                accessPrompt = ForgeAppAccessPrompt(request: request, needs: needs)
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.resolveAccess([:]) }
+        }
+        crossAppNeeds = needs
+        crossAppGrants = grants
+        AIDebugTraceStore.shared.append("CROSS-APP APPROVAL", grants.isEmpty ? "User allowed nothing."
+            : grants.map { "\($0.key): code \($0.value.code) data \($0.value.data) edit \($0.value.edit)" }.joined(separator: "\n"))
+        guard !grants.isEmpty else { return }
+        crossAppContext = ForgeCrossApp.contextBlock(needs: needs, grants: grants, apps: apps)
+        for (appID, grant) in grants {
+            HTMLAppLinkStore.previewScopes[appID] = grant.edit ? [.read, .write] : [.read]
+            HTMLAppLinkStore.previewNames[appID] = apps.first { $0.id == appID }?.name
+        }
+    }
+
+    func resolveAccess(_ grants: [String: ForgeAppAccessGrant]) {
+        accessPrompt = nil
+        let continuation = accessContinuation
+        accessContinuation = nil
+        continuation?.resume(returning: grants)
+    }
+
+    /// Applies `<htmlapp_other_patch>` blocks to approved apps, kept as
+    /// pending edits until the user saves.
+    private func collectOtherAppEdits(from response: String) {
+        let patches = ForgeCrossApp.otherAppPatches(in: response)
+        guard !patches.isEmpty else { return }
+        let apps = libraryApps()
+        for (appID, patch) in patches {
+            guard crossAppGrants[appID]?.edit == true, let app = apps.first(where: { $0.id == appID }) else {
+                AIDebugTraceStore.shared.append("OTHER APP PATCH", "Ignored a change to \(appID): editing was not approved.")
+                continue
+            }
+            let existing = otherAppEdits.first { $0.appID == appID }
+            let context = ForgeEditIconContext(existing?.html ?? app.html)
+            let result = HTMLPatchApplier.applyDetailed(patch, to: context.html)
+            guard let patched = result.html, patched != context.html else {
+                AIDebugTraceStore.shared.append("OTHER APP PATCH", "\(app.name): \(result.failureReason ?? "no change")")
+                continue
+            }
+            let html = context.restoringIcons(in: patched)
+            if let index = otherAppEdits.firstIndex(where: { $0.appID == appID }) {
+                otherAppEdits[index].html = html
+            } else {
+                otherAppEdits.append(ForgeOtherAppEdit(appID: appID, name: app.name, originalHTML: app.html, html: html))
+            }
+            AIDebugTraceStore.shared.append("OTHER APP PATCH", "Prepared a change to \(app.name).")
+        }
+    }
+
+    /// Clears cross-app state after the draft is saved or discarded.
+    func finishCrossAppRun() {
+        crossAppNeeds = []
+        crossAppGrants = [:]
+        crossAppContext = ""
+        otherAppEdits = []
+        HTMLAppLinkStore.previewScopes = [:]
+        HTMLAppLinkStore.previewNames = [:]
+    }
+
+    /// Streams an AI request so the screen shows live bytes and line activity
+    /// instead of sitting silent for minutes. If streaming fails before any
+    /// text arrives, it falls back to a normal request. With `acceptPartial`,
+    /// text received before a mid-stream failure is returned (continuations
+    /// can use it); otherwise the request is retried without streaming so a
+    /// cut-off patch is never applied.
+    func streamedCompletion(
+        config: AIProviderConfiguration,
+        acceptPartial: Bool = false,
+        system: String,
+        messages: [(String, String)],
+        maxTokens: Int? = nil,
+        liveKind: ForgeEditPulse.Kind = .added
+    ) async throws -> String {
+        var text = ""
+        var pendingBytes = 0
+        var pendingLines = 0
+        var lastPublish = Date()
+        editPulse.beginRequest()
+        do {
+            let stream = try await AIProviderClient.stream(config: config, system: system,
+                                                          messages: messages, maxTokens: maxTokens)
+            for try await piece in stream {
+                try Task.checkCancellation()
+                text += piece
+                pendingBytes += piece.utf8.count
+                pendingLines += ForgeLineDiff.newlineCount(piece)
+                let now = Date()
+                if now.timeIntervalSince(lastPublish) >= 0.2 {
+                    editPulse.receive(bytes: pendingBytes, over: now.timeIntervalSince(lastPublish), at: now)
+                    editPulse.record(liveKind, count: pendingLines)
+                    streamedByteCount = editPulse.bytes
+                    pendingBytes = 0
+                    pendingLines = 0
+                    lastPublish = now
+                    if let note = AIHTMLAgent.streamingProgress(in: String(text.suffix(6_000))) {
+                        publishModelProgress(note)
+                    }
+                }
+            }
+            editPulse.receive(bytes: pendingBytes, over: Date().timeIntervalSince(lastPublish))
+            editPulse.record(liveKind, count: pendingLines)
+            streamedByteCount = editPulse.bytes
+            return text
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            try Task.checkCancellation()
+            if acceptPartial, text.utf8.count >= 1_000 {
+                AIDebugTraceStore.shared.append("STREAM PARTIAL KEPT", "Kept \(text.utf8.count) bytes after: \(error.localizedDescription)")
+                return text
+            }
+            AIDebugTraceStore.shared.append("STREAM FALLBACK", "Retrying without streaming after: \(error.localizedDescription)")
+            editPulse.beginRequest()
+            return try await AIProviderClient.complete(config: config, system: system,
+                                                       messages: messages, maxTokens: maxTokens)
+        }
+    }
+
+    /// Feeds real source changes into the visualizer. Runs the diff off the
+    /// main thread; streamed new builds already counted their lines.
+    private func recordSourceChange(from oldValue: String) {
+        let newValue = streamedHTML
+        guard !oldValue.isEmpty, !newValue.isEmpty, oldValue != newValue else { return }
+        diffTask?.cancel()
+        diffTask = Task.detached(priority: .utility) { [weak self] in
+            let counts = ForgeLineDiff.counts(old: oldValue, new: newValue)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.editPulse.record(.added, count: counts.added)
+                self.editPulse.record(.removed, count: counts.removed)
+                self.editPulse.record(.changed, count: counts.changed)
+            }
+        }
+    }
+
     private func apply(_ output: AIGenerationOutput, partial: Bool) {
         if !output.html.isEmpty {
             if partial {
@@ -1756,6 +1978,8 @@ enum AIProviderClient {
     ) async throws -> String {
         guard let endpoint = config.endpointURL() else { throw AIGenerationError.invalidEndpoint }
         await logRequest(kind: "COMPLETE", config: config, endpoint: endpoint, system: system, messages: messages)
+        let monitorID = await AIRequestMonitor.shared.begin()
+        defer { Task { @MainActor in AIRequestMonitor.shared.end(monitorID) } }
 
         var lastError: Error?
         var tokenParameterOverride: String?
@@ -1778,6 +2002,7 @@ enum AIProviderClient {
                     )
                 )
                 let (data, response) = try await URLSession.shared.data(for: request)
+                await AIRequestMonitor.shared.markData()
                 try validate(response, data: data)
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                     throw AIGenerationError.provider("The AI provider returned invalid JSON.")
@@ -1888,6 +2113,9 @@ enum AIProviderClient {
 
             let worker = Task {
                 var rawResponse = ""
+                let monitorID = await AIRequestMonitor.shared.begin()
+                var lastMark = Date.distantPast
+                defer { Task { @MainActor in AIRequestMonitor.shared.end(monitorID) } }
                 do {
                     let (bytes, response) = try await URLSession.shared.bytes(for: request)
                     guard let http = response as? HTTPURLResponse else {
@@ -1928,6 +2156,10 @@ enum AIProviderClient {
                             await activity.markContent()
                             rawResponse += text
                             continuation.yield(text)
+                            if Date().timeIntervalSince(lastMark) > 0.5 {
+                                lastMark = Date()
+                                await AIRequestMonitor.shared.markData()
+                            }
                         }
                     }
                     guard !rawResponse.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -2368,7 +2600,9 @@ Draw a distinctive, purpose-specific 1024px icon in IconScript. Use a crisp iOS-
             return cached
         }
         let system = """
-You are HTMLApp Forge's combined product-planning and capability-research planner. Plan useful working apps using verified APIs and the documented native bridges.\(HTMLAppBackendFeature.authoringInstructions.isEmpty ? "" : " " + HTMLAppBackendFeature.authoringInstructions)
+You are HTMLApp Forge's combined product-planning and capability-research planner. Plan useful working apps using verified APIs and the documented native bridges.
+
+\(ForgeIntentContract.instructions)\(HTMLAppBackendFeature.authoringInstructions.isEmpty ? "" : " " + HTMLAppBackendFeature.authoringInstructions)
 
 \(ForgeProductContract.rules)
 
@@ -2548,7 +2782,7 @@ It is valid to return both kinds. If neither device capabilities nor external se
         // The catalog directory is always visible; detailed entries are injected from planner queries.
         let contract = base.contains("FORGE CORE CONTRACT") ? "" : "\n\n" + ForgeProductContract.rules
         let backend = ForgeBackendContract.instructions.isEmpty ? "" : "\n\n" + ForgeBackendContract.instructions + "\n" + HTMLAppRuntimeContract.instructions
-        return ForgeQualityMandate.preamble + "\n\n" + base + contract + ForgeRuntimeAuthoring.instructions + ForgeNativeTypedCatalog.promptContract + "\n\n" + ForgeWidgetDesignContract.instructions + backend + "\n\n" + ForgeNativeAppFidelity.instructions + """
+        return ForgeQualityMandate.preamble + "\n\n" + ForgeIntentContract.instructions + "\n\n" + base + contract + ForgeRuntimeAuthoring.instructions + ForgeNativeTypedCatalog.promptContract + "\n\n" + ForgeWidgetDesignContract.instructions + backend + "\n\n" + ForgeNativeAppFidelity.instructions + "\n\n" + ForgeExtendedCapabilities.instructions + """
 
 REMOTE PUSH AND BACKGROUND VOICE:
 - HTMLAppNative.push.register() requests opt-in iOS push registration and returns a token only on APNs-provisioned builds. It does not create a server; never claim remote notifications will arrive. Prefer native local notifications.
@@ -2621,7 +2855,7 @@ HTMLAPP FACT-CHECK OVERRIDES:
     }
 
     static func patchSystemPrompt(research: String) -> String {
-        ForgeQualityMandate.preamble + "\n\n" + ForgeRuntimeAuthoring.instructions + "\n" + """
+        ForgeQualityMandate.preamble + "\n\n" + ForgeIntentContract.instructions + "\n\n" + ForgeRuntimeAuthoring.instructions + "\n" + ForgeExtendedCapabilities.instructions + "\n" + """
 You are HTMLApp's code-editing agent. Completion requires implementing the literal request, not a reassuring summary. Inspect handlers, routes, storage and native integrations before patching. The edit contract is advisory interpretation; the user's words remain authoritative. For vague aesthetic edits make reversible improvements without removing features. For behavioral edits implement the actual workflow including loading, empty, denied and failure states. Treat app history as background evidence; preserve the actual current source and honor the latest request. Retain reliable synthetic workflow and storage probes for behavior outside the requested change. Never substitute styling for functionality. State exactly what changed in edit_summary; never claim tests you did not perform. Preserve the existing HTML title unless the user asks for a rename. Edit the existing single-file HTML app with the smallest safe patch that satisfies the requested change. Preserve all unrelated behavior, IDs, storage keys, API integrations, permissions, navigation and working code. Prefer patching over rewriting.
 If adding Home Screen widgets, support all three WidgetKit families (systemSmall, systemMedium, systemLarge); if adding Lock Screen widgets, support all three (accessoryCircular, accessoryRectangular, accessoryInline). If supporting both screens, declare all six or equivalent screen-specific configurations. Use actual HTMLAppNative.widgets.configure families, not invented APIs.
 Keep the saved app's real iOS status bar visible by default. When an immersive redesign genuinely needs to hide it, place <meta name="htmlapp-status-bar" content="hidden"> in the HTML head; otherwise omit it. Preserve the current visibility in unrelated edits. Never draw a fake status bar or Dynamic Island.
@@ -3164,6 +3398,11 @@ HTML to review:
         research: String,
         config: AIProviderConfiguration
     ) async throws -> String {
+        let prompt = recoveryPrompt(response: response, brief: brief, research: research)
+        return try await AIProviderClient.complete(config: config, system: prompt.system, messages: [("user", prompt.user)])
+    }
+
+    static func recoveryPrompt(response: String, brief: String, research: String) -> (system: String, user: String) {
         let system = """
 \(ForgeQualityMandate.preamble)
 
@@ -3187,7 +3426,7 @@ Interrupted/malformed response:
 \(response)
 </interrupted_response>
 """
-        return try await AIProviderClient.complete(config: config, system: system, messages: [("user", user)])
+        return (system, user)
     }
 
     static func editNeedsPolish(response: String, requestedChange: String) -> Bool {

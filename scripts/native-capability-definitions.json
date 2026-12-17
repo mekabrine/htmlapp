@@ -1114,6 +1114,42 @@
       "result": "unknown"
     },
     {
+      "method": "keyboard.configure",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "html": "string",
+        "height": "number",
+        "name": "string"
+      },
+      "required": [
+        "html"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "keyboard.remove",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "keyboard.status",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
       "method": "language.detect",
       "permission": null,
       "minimumIOS": "16.0",
@@ -1166,6 +1202,97 @@
       },
       "required": [
         "text"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.all",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string"
+      },
+      "required": [
+        "appID"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.db",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "method": "string",
+        "args": "object"
+      },
+      "required": [
+        "appID",
+        "method"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.list",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.read",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string"
+      },
+      "required": [
+        "appID",
+        "key"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.remove",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string"
+      },
+      "required": [
+        "appID",
+        "key"
+      ],
+      "result": "unknown"
+    },
+    {
+      "method": "linkedApps.write",
+      "permission": null,
+      "minimumIOS": "15.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string",
+        "value": "string"
+      },
+      "required": [
+        "appID",
+        "key",
+        "value"
       ],
       "result": "unknown"
     },
@@ -1718,6 +1845,16 @@
       "method": "notifications.installSound",
       "permission": "notifications",
       "minimumIOS": "16.0",
+      "userInitiated": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "required": [],
+      "result": "unknown"
+    },
+    {
+      "method": "notifications.pendingActions",
+      "permission": null,
+      "minimumIOS": "15.0",
       "userInitiated": false,
       "nativeCancellation": false,
       "arguments": {},

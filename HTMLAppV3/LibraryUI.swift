@@ -30,6 +30,9 @@ struct LibraryView: View {
     @AppStorage("libraryFavoritesOnTop") private var libraryFavoritesOnTop = true
 
     @State private var searchText = ""
+    /// Results for the current search, computed off the main thread.
+    @State private var searchResultIDs: [String]?
+    @State private var searchTask: Task<Void, Never>?
     @State private var folderPath: [LibraryFolder] = []
     @State private var editor: EditorMode?
     @State private var websiteEditorApp: SavedHTMLApp?
@@ -98,10 +101,13 @@ struct LibraryView: View {
         // Present from the navigation container, not the root page. This keeps
         // dialogs/sheets active while a nested folder destination is on screen.
         .htmlAppFirstUseToasts()
+        .onChange(of: searchText) { scheduleSearch($0) }
+        .onChange(of: store.apps.count) { _ in scheduleSearch(searchText, debounce: false) }
         .task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             guard store.runningApp == nil, !store.lockScreenVoiceCreatePresented else { return }
             store.ensureLibraryLoaded()
+            LibrarySearchIndex.shared.warm(store.apps)
             HTMLAppWebWarmup.prime()
             await HTMLAppOfflineSpeech.shared.preloadIfSelected()
         }
@@ -476,11 +482,11 @@ struct LibraryView: View {
                 EmptyLibraryView { prepareAdd(in: nil) }
             } else if entries.isEmpty {
                 ContentUnavailableViewCompat(
-                    title: queryIsEmpty ? "Folder is Empty" : "No Results",
+                    title: queryIsEmpty ? "Folder is Empty" : (searchResultIDs == nil ? "Searching…" : "No Results"),
                     systemImage: queryIsEmpty ? "folder" : "magnifyingglass",
                     message: queryIsEmpty
                         ? "Create a folder or add an HTML app here."
-                        : "Search checks every saved HTML app, including apps inside nested folders."
+                        : "Search checks names, descriptions and what's inside every saved app, including apps in nested folders."
                 )
             } else if libraryLayout == "grid" {
                 PagedLibraryGrid(
@@ -672,9 +678,29 @@ struct LibraryView: View {
     private func visibleApps(in folderID: String?) -> [SavedHTMLApp] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return store.apps(in: folderID) }
-        // Search is global rather than scoped to the currently-open folder.
-        // store.results returns canonical apps, so linked folder appearances do not duplicate results.
-        return store.results(for: query)
+        // Search is global rather than scoped to the currently-open folder, and
+        // returns canonical apps so linked folder appearances don't duplicate.
+        guard let ids = searchResultIDs else { return [] }
+        let byID = Dictionary(store.apps.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return ids.compactMap { byID[$0] }
+    }
+
+    /// Debounced so typing stays smooth; the index does the work off the main thread.
+    private func scheduleSearch(_ text: String, debounce: Bool = true) {
+        searchTask?.cancel()
+        let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            searchResultIDs = nil
+            return
+        }
+        let apps = store.orderedApps
+        searchTask = Task {
+            if debounce { try? await Task.sleep(nanoseconds: 110_000_000) }
+            guard !Task.isCancelled else { return }
+            let ids = await LibrarySearchIndex.shared.search(query, in: apps)
+            guard !Task.isCancelled else { return }
+            withAnimation(HTMLAppMotion.snappy) { searchResultIDs = ids }
+        }
     }
 
     private func sourceFolderID(for app: SavedHTMLApp, pageFolderID: String?) -> String? {

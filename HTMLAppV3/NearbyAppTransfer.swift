@@ -72,9 +72,31 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
     private var inboundTicket: (session: MCSession, peer: MCPeerID, started: Bool)?
     private var libraryVisible = false
 
+    /// The name from Settings › General › About › Name. iOS 16+ returns it
+    /// thanks to the user-assigned-device-name entitlement; without it iOS
+    /// returns a generic model name like "iPhone".
+    static var systemDeviceName: String? {
+        let name = UIDevice.current.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == UIDevice.current.model ? nil : name
+    }
+
+    static var usesSystemName: Bool {
+        (UserDefaults.standard.string(forKey: "htmlapp.nearbyDeviceName") ?? "").isEmpty
+    }
+
     static var displayName: String {
+        migrateToSystemNameIfPossible()
         let alias = UserDefaults.standard.string(forKey: "htmlapp.nearbyDeviceName") ?? ""
         return clippedName(alias.isEmpty ? UIDevice.current.name : alias, maxBytes: 56, fallback: "Apple device")
+    }
+
+    /// Earlier versions asked people to type their device name because iOS
+    /// only returned "iPhone". Once the real name is available, use it.
+    private static func migrateToSystemNameIfPossible() {
+        let key = "htmlapp.nearbyDeviceName.systemMigrated"
+        guard !UserDefaults.standard.bool(forKey: key), systemDeviceName != nil else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        UserDefaults.standard.removeObject(forKey: "htmlapp.nearbyDeviceName")
     }
 
     static func setDisplayName(_ name: String) {
@@ -761,14 +783,20 @@ struct NearbyAppTransferView: View {
             }
             Section {
                 Button {
-                    deviceName = NearbyAppTransfer.displayName
+                    deviceName = NearbyAppTransfer.usesSystemName ? "" : NearbyAppTransfer.displayName
                     editingName = true
                 } label: {
                     CompatLabeledContent("Your device name", value: NearbyAppTransfer.displayName)
                 }
                 .disabled(transfer.transferActive || chosenDevice != nil)
             } footer: {
-                Text("If iOS supplies a generic name like iPhone, enter the name from Settings › General › About › Name. It’s used only for Nearby Transfer.")
+                if NearbyAppTransfer.usesSystemName && NearbyAppTransfer.systemDeviceName != nil {
+                    Text("Uses the name from Settings › General › About › Name. Tap to use a different name just for Nearby Transfer.")
+                } else if NearbyAppTransfer.usesSystemName {
+                    Text("iOS only shared a generic name. Tap to enter the name from Settings › General › About › Name.")
+                } else {
+                    Text("A custom name for Nearby Transfer. Clear it to use the name from Settings.")
+                }
             }
         }
         .listStyle(.insetGrouped)
@@ -785,7 +813,7 @@ struct NearbyAppTransferView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Leave it blank to use the name provided by iOS.")
+            Text("Leave it blank to use the name from Settings › General › About.")
         }
         .accessibilityHidden(!sending && transfer.offer != nil)
         .overlay {

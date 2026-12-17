@@ -1,5 +1,59 @@
 [
   {
+    "version": "1.11.0",
+    "summary": "Freeze fix and streamed progress, a live voxel edit view, apps that work together with per-app approvals, custom keyboards, notification buttons, a choosable App Tester model, faster search and real device names in Nearby Transfer.",
+    "changes": [
+      {
+        "title": "See Forge working",
+        "description": "A voxel square shows every edit as it happens: green for added lines, red for removed, yellow for changed. A status line says whether code is arriving or Forge is waiting on the AI.",
+        "symbol": "cube",
+        "tint": "green"
+      },
+      {
+        "title": "No more freezing",
+        "description": "Long repairs no longer freeze HTMLApp, and every AI step now streams so progress never goes silent.",
+        "symbol": "bolt.horizontal",
+        "tint": "orange"
+      },
+      {
+        "title": "Apps that work together",
+        "description": "Ask Forge to connect apps, like a budget that reads your shopping list. You approve code, data and edit access for each app up front, and private data is clearly marked.",
+        "symbol": "link",
+        "tint": "orange"
+      },
+      {
+        "title": "Custom keyboards",
+        "description": "Forge can build a real iOS keyboard you can turn on in Settings and use in any app.",
+        "symbol": "keyboard",
+        "tint": "purple"
+      },
+      {
+        "title": "Notification buttons",
+        "description": "App notifications can have buttons like Mark Done that work without opening the app.",
+        "symbol": "bell.badge",
+        "tint": "red"
+      },
+      {
+        "title": "Choose the App Tester model",
+        "description": "Pick which AI tests and diagnoses your apps in AI Settings.",
+        "symbol": "checkmark.shield",
+        "tint": "teal"
+      },
+      {
+        "title": "Faster, smarter search",
+        "description": "Library search finds words inside your apps, ignores accents and handles several words.",
+        "symbol": "magnifyingglass",
+        "tint": "blue"
+      },
+      {
+        "title": "Your real device name",
+        "description": "Nearby Transfer now uses the name from Settings automatically.",
+        "symbol": "iphone.radiowaves.left.and.right",
+        "tint": "cyan"
+      }
+    ]
+  },
+  {
     "version": "1.10.1",
     "summary": "A cleaner, glow-free design, stretchy glass everywhere, and Nearby Transfer previews of every app before you accept.",
     "changes": [

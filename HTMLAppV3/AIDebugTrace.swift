@@ -12,8 +12,14 @@ struct AITraceRecord: Identifiable {
 final class AIDebugTraceStore: ObservableObject {
     static let shared = AIDebugTraceStore()
 
-    @Published private(set) var text = ""
+    /// Full log for the current run. Deliberately not @Published: it can
+    /// reach 1 MB, and publishing it on every append re-rendered the Forge
+    /// screen with the whole string and froze the app during long repairs.
+    private(set) var text = ""
+    /// Throttled change signal for views that show the log.
+    @Published private(set) var revision = 0
     @Published private(set) var isActive = false
+    private var revisionScheduled = false
     @Published private(set) var history: [AITraceRecord] = []
 
     private let directory: URL
@@ -82,6 +88,7 @@ Request spacing: \(AISettingsStore.requestDelaySeconds) seconds
         let limited = prefixByUTF8Bytes(chunk, limit: remaining)
         text += limited
         if limited.utf8.count < chunk.utf8.count { didReachCap = true }
+        scheduleRevision()
 
         let url = fileURL
         let data = Data(limited.utf8)
@@ -99,6 +106,24 @@ Request spacing: \(AISettingsStore.requestDelaySeconds) seconds
                 try? data.write(to: url, options: .atomic)
             }
         }
+    }
+
+    private func scheduleRevision() {
+        guard !revisionScheduled else { return }
+        revisionScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            self.revisionScheduled = false
+            self.revision &+= 1
+        }
+    }
+
+    /// The last `limit` bytes, for on-screen display. Copy and Share use the
+    /// full text.
+    static func displayTail(_ value: String, limit: Int = 60_000) -> String {
+        guard value.utf8.count > limit else { return value }
+        let tail = String(value.utf8.suffix(limit)) ?? String(value.suffix(limit / 2))
+        return "… earlier log hidden on screen; Copy or Share includes everything …\n" + tail
     }
 
     func finish(outcome: String) {
@@ -219,7 +244,7 @@ struct AIDebugTraceView: View {
                 }
                 .padding(.horizontal)
                 ScrollView {
-                    Text(displayed.isEmpty ? "No AI debug trace yet." : displayed)
+                    Text(displayed.isEmpty ? "No AI debug trace yet." : AIDebugTraceStore.displayTail(displayed))
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)

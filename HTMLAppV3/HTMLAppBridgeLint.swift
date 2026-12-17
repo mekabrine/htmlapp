@@ -38,7 +38,12 @@ enum HTMLAppBridgeLint {
             "device.setBrightness": 1,
             "appStorage.get": 1,
             "appStorage.set": 2,
-            "appStorage.remove": 1
+            "appStorage.remove": 1,
+            "linkedApps.read": 2,
+            "linkedApps.all": 1,
+            "linkedApps.write": 3,
+            "linkedApps.remove": 2,
+            "linkedApps.db": 2
         ]
         for match in regex.matches(in: html, range: NSRange(location: 0, length: source.length)) {
             guard match.numberOfRanges == 3 else { continue }

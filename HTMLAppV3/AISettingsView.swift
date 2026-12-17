@@ -48,7 +48,7 @@ struct AIConfigurationSettingsView: View {
     @State private var researchModel = AISettingsStore.researchModel
     @State private var uiModel = AISettingsStore.uiModel
     @State private var iconModel = AISettingsStore.iconModel
-    @State private var verifierModel = AISettingsStore.verifierModel
+    @State private var verifierModel = AISettingsStore.verifierModelOverride
     @State private var requestDelay = AISettingsStore.requestDelaySeconds
     @State private var appearancePreference = AISettingsStore.appearancePreference
     @State private var saved = false
@@ -148,6 +148,16 @@ struct AIConfigurationSettingsView: View {
                 Text("Provider")
             } footer: {
                 Text("Shared provider for normal generation; specialist AIs can use separate endpoints, models, and Keychain keys below.")
+            }
+
+            Section {
+                TextField("Same as coding model", text: $verifierModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("App Tester Model")
+            } footer: {
+                Text("The AI that diagnoses failed app checks, plans repairs and reviews edits. A strong reasoning model catches more bugs; a fast one finishes sooner. Used in QUICK! runs too. Leave blank to use the coding model.")
             }
 
             Section("AI in saved apps") {
@@ -364,7 +374,7 @@ struct AIConfigurationSettingsView: View {
                     specialistLabel("Icon Artist", symbol: "app.badge", role: .icon)
                 }
                 NavigationLink { AIRoleProviderSettingsView(role: .verifier) } label: {
-                    specialistLabel("QA Reviewer", symbol: "checkmark.shield", role: .verifier)
+                    specialistLabel("App Tester", symbol: "checkmark.shield", role: .verifier)
                 }
                 }
             }

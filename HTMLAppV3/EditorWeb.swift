@@ -851,6 +851,7 @@ struct HTMLWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             contentProcessTerminated = false
             defer { finishOpeningNavigation(navigation, in: webView, succeeded: true) }
+            nativeBridge?.deliverPendingNotificationActions()
             (webView as? HTMLAppDisplayWebView)?.updateDisplay(force: true)
             applyAccessibleTextScale(to: webView)
 

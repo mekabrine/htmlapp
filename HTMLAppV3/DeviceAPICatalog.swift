@@ -511,6 +511,44 @@ enum HTMLAppDeviceAPIResearch {
             constraints: "Use for valuable non-secret generated-app state. Keychain secureStorage is for secrets and is intentionally not backed up. localStorage/IndexedDB remain available but are not the preferred portable store."
         ),
         .init(
+            id: "keyboard",
+            title: "Custom system keyboard",
+            keywords: ["keyboard", "custom keyboard", "emoji keyboard", "type anywhere", "input method", "text replacement", "kaomoji", "symbols keyboard", "shortcut keys"],
+            purpose: "Publish a full HTML keyboard the user can turn on in iOS Settings and use to type in any app. One keyboard is active across HTMLApp at a time.",
+            api: "HTMLAppNative.keyboard.configure({html, height, name}); keyboard.status(); keyboard.remove(). Inside the keyboard HTML: window.HTMLAppKeyboard.insertText(text), deleteBackward(count?), startDeleteRepeat(), stopDeleteRepeat(), moveCursor(offset), nextKeyboard(), dismiss(), haptic(), setHeight(px), documentContextBeforeInput(), documentContextAfterInput(), selectedText(), returnKeyType, needsGlobeKey, isDark; 'htmlapp:keyboard-context' event on every text change.",
+            example: """
+            const keyboardHTML = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+            body{font:17px -apple-system;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;padding:6px;background:transparent}
+            button{height:46px;border:0;border-radius:8px;background:#fff;color:#000;font-size:22px}
+            [data-htmlapp-keyboard-theme=dark] button{background:#5a5a5e;color:#fff}</style></head><body>
+            <button data-t="✨">✨</button><button data-t="🔥">🔥</button><button data-t="👍">👍</button><button id="del">⌫</button>
+            <button id="globe">🌐</button><button data-t=" " style="grid-column:span 2">space</button><button id="ret">return</button>
+            <script>
+            const K = window.HTMLAppKeyboard;
+            document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => { K.insertText(b.dataset.t); K.haptic(); });
+            del.ontouchstart = () => K.startDeleteRepeat(); del.ontouchend = () => K.stopDeleteRepeat();
+            globe.onclick = () => K.nextKeyboard(); ret.onclick = () => K.insertText(String.fromCharCode(10));
+            globe.hidden = !K.needsGlobeKey;
+            </script></body></html>`;
+            await HTMLAppNative.keyboard.configure({ html: keyboardHTML, height: 230, name: "Sparkle Keys" });
+            const status = await HTMLAppNative.keyboard.status();
+            if (!status.turnedOn) showSetupSteps(status.setupSteps);
+            """,
+            constraints: "The keyboard HTML runs in the keyboard extension with no network, no HTMLAppNative and no shared storage; make it fully self-contained and store any settings it needs inside the HTML you publish. Height 160-400 points. Always include a globe key when needsGlobeKey is true, a delete key, space and return. Republish after the user changes keyboard settings in the app. Drafts in Forge preview cannot publish; the saved app can."
+        ),
+        .init(
+            id: "linkedApps",
+            title: "Linked apps (another app's data)",
+            keywords: ["other app", "my apps", "linked app", "works with", "integration", "shared data", "connect apps", "budget from shopping list", "sync between apps"],
+            purpose: "Read, and with edit approval write, another of the user's HTMLApps' saved data after the user approved a link through Forge.",
+            api: "HTMLAppNative.linkedApps.list() -> [{appID,name,canWrite}]; linkedApps.read(appID,key); linkedApps.all(appID); linkedApps.write(appID,key,value); linkedApps.remove(appID,key); linkedApps.db(appID, 'db.query'|'db.get'|'db.count'|'db.search'|'db.put'|'db.delete', args)",
+            example: """
+            const [list] = await HTMLAppNative.linkedApps.list();
+            const items = list ? ((await HTMLAppNative.linkedApps.read(list.appID, "items")) ?? []) : [];
+            """,
+            constraints: "Links exist only after the user approves them in Forge's access sheet and can be removed in Settings at any time. Always handle an empty list() and a missing or deleted app with a friendly empty state."
+        ),
+        .init(
             id: "widgets",
             title: "Generated Home Screen and Lock Screen widgets",
             keywords: ["widget", "widgets", "home screen", "lock screen", "widgetkit", "glanceable", "live metric", "background refresh", "timeline"],
@@ -944,7 +982,8 @@ enum HTMLAppDeviceAPIResearch {
         ("tabs", ["tabs.configure"]),
         ("device", ["device.info", "device.battery", "device.torch", "device.brightness", "device.keepAwake", "motion.altitude", "motion.pedometer"]),
         ("motion", ["motion.altitude", "motion.pedometer", "motion.orientation.compass"]),
-        ("storage", ["appStorage", "secureStorage", "storage", "clipboard"]),
+        ("storage", ["appStorage", "secureStorage", "storage", "clipboard", "linkedApps"]),
+        ("keyboard", ["keyboard"]),
         ("personal data", ["contacts", "photos", "files.pick", "calendar", "reminders"]),
         ("notifications", ["notifications.schedule", "push.register", "live.activities"]),
         ("media", ["camera.microphone", "media.audio", "speech", "photos"]),

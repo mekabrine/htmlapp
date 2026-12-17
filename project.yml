@@ -7,8 +7,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: targeted
-    MARKETING_VERSION: "1.10.1"
-    CURRENT_PROJECT_VERSION: "146"
+    MARKETING_VERSION: "1.11.0"
+    CURRENT_PROJECT_VERSION: "147"
     TARGETED_DEVICE_FAMILY: "1,2"
     SUPPORTS_MACCATALYST: NO
     CODE_SIGN_STYLE: Automatic
@@ -36,6 +36,7 @@ targets:
       - path: HTMLApp/Resources/htmlapp-native-api.d.ts
         buildPhase: resources
       - path: HTMLApp/WebClipSupport.swift
+      - path: HTMLAppKeyboard/HTMLAppKeyboardStore.swift
       - path: HTMLApp/Assets.xcassets
         buildPhase: resources
     preBuildScripts:
@@ -193,6 +194,8 @@ targets:
         embed: true
       - target: HTMLAppShareExtension
         embed: true
+      - target: HTMLAppKeyboard
+        embed: true
 
   HTMLAppWhisper:
     type: framework
@@ -271,6 +274,42 @@ targets:
           NSExtensionAttributes:
             NSExtensionActivationRule:
               NSExtensionActivationSupportsFileWithMaxCount: 1
+
+  # Hosts the HTML keyboard a saved app publishes with keyboard.configure.
+  HTMLAppKeyboard:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: HTMLAppKeyboard
+        excludes:
+          - "*.entitlements"
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.mekabrine.htmlapp.keyboard
+        PRODUCT_NAME: HTMLAppKeyboard
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTS_MACCATALYST: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        CODE_SIGN_ENTITLEMENTS: HTMLAppKeyboard/HTMLAppKeyboard.entitlements
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: HTMLAppKeyboard/Info.plist
+    info:
+      path: HTMLAppKeyboard/Info.plist
+      properties:
+        CFBundleDisplayName: HTMLApp Keyboard
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: "$(PRODUCT_MODULE_NAME).KeyboardViewController"
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: false
 
   HTMLAppWidgetTests:
     type: bundle.unit-test

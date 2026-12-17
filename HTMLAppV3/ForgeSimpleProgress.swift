@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Full-screen Forge build progress: a quiet elapsed-time dial, the current
+/// Full-screen Forge build progress: a voxel view of live edits, a status
+/// line that says whether data is arriving, the current
 /// step, a short trail of finished steps, and controls to skip optional steps
 /// (web research, API checks, UI redesign, icon, artwork, app checks) or stop.
 struct ForgeSimpleProgress: View {
@@ -9,6 +10,8 @@ struct ForgeSimpleProgress: View {
     let active: Bool
     let runs: [ForgeWorkRun]
     var recentSteps: [String] = []
+    /// Live diff counts and data heartbeat for the voxel view.
+    var pulse = ForgeEditPulse()
     /// Name of the optional step that can be skipped right now, if any.
     var skippableStep: String? = nil
     var onSkip: (() -> Void)? = nil
@@ -36,9 +39,20 @@ struct ForgeSimpleProgress: View {
         VStack(spacing: 0) {
             Spacer(minLength: 16)
 
-            ForgeProgressDial(startedAt: startedAt, active: active)
-                .frame(width: 132, height: 132)
-                .padding(.bottom, 32)
+            ForgeVoxelView(pulse: pulse, active: active)
+                .frame(width: 230, height: 190)
+                .padding(.bottom, 14)
+
+            ForgeActivityStatus(pulse: pulse, active: active)
+                .padding(.bottom, 6)
+
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text("\(ForgeProgressDial.format(max(0, context.date.timeIntervalSince(startedAt)))) elapsed")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .monospacedDigit()
+            }
+            .padding(.bottom, 26)
 
             VStack(spacing: 8) {
                 Text(title)

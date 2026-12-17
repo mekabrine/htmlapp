@@ -1286,6 +1286,8 @@ final class AppStore: ObservableObject {
         HTMLAppPortableDataStore.clear(appID: app.id)
         HTMLAppWidgetStore.remove(appID: app.id)
         HTMLAppWidgetImageStore.removeAll(appID: app.id)
+        HTMLAppLinkStore.removeAll(involving: app.id)
+        HTMLAppKeyboardStore.remove(ownedBy: app.id)
         try? HTMLAppSystemControlStore.remove(appID: app.id)
         HTMLAppBackgroundJobStore.remove(appID: app.id)
         HTMLAppBackgroundCoordinator.shared.schedule()
@@ -1768,26 +1770,11 @@ final class AppStore: ObservableObject {
     }
 
     func results(for query: String) -> [SavedHTMLApp] {
-        let value = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let ordered = orderedApps
-        guard !value.isEmpty else { return ordered }
-
-        return ordered.enumerated().compactMap { offset, app -> (SavedHTMLApp, Int, Int)? in
-            let name = app.name.lowercased()
-            let score: Int
-            if name == value { score = 600 }
-            else if name.hasPrefix(value) { score = 500 }
-            else if name.contains(value) { score = 400 }
-            else if app.summary.lowercased().contains(value) { score = 300 }
-            else if HTMLTools.visibleText(in: app.html).lowercased().contains(value) { score = 200 }
-            else if app.html.lowercased().contains(value) { score = 100 }
-            else { return nil }
-            return (app, score, offset)
-        }
-        .sorted { left, right in
-            left.1 == right.1 ? left.2 < right.2 : left.1 > right.1
-        }
-        .map(\.0)
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return ordered }
+        // Cached, accent-insensitive, multi-word search (see LibrarySearchIndex).
+        let byID = Dictionary(ordered.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return LibrarySearchIndex.shared.searchNow(query, in: ordered).compactMap { byID[$0] }
     }
 
     private func refreshWebsiteInBackground(appID: String) async {

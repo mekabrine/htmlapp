@@ -653,6 +653,12 @@ struct SettingsView: View {
                     } label: {
                         SettingsRow("Sorting & Organization", symbol: "arrow.up.arrow.down", tint: .indigo)
                     }
+                    NavigationLink {
+                        LinkedAppsSettingsView()
+                    } label: {
+                        SettingsRow("Linked Apps", symbol: "link", tint: .orange,
+                                    detail: "Apps you allowed to use each other's data")
+                    }
                     Toggle(isOn: $askBeforeSwitch) {
                         SettingsRow("Confirm App Switching", symbol: "arrow.left.arrow.right", tint: .teal)
                     }

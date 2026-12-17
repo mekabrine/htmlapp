@@ -77,7 +77,8 @@ repair = qa.index("AIHTMLAgent.applyQARepair(")
 retest = qa.index("let retest = await appCheckFindings(in: repairedHTML, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)")
 assert clean < plan < repair < retest < qa.index("streamedHTML = repairedHTML")
 assert "if testMode == .skip" in qa and "testMode = .balanced" in qa, "Only Skip bypasses blocking checks"
-assert qa.index("configuration(for: .planner)") < plan and "config: planner" in qa[plan:repair]
+# The user-selectable App Tester model diagnoses failed checks before the coder repairs.
+assert qa.index("AISettingsStore.testerConfiguration") < plan and "config: tester" in qa[plan:repair]
 assert qa.index("configuration(for: .coder)") < repair and "plan: plan, config: coder" in qa[repair:retest]
 assert "appCheckFindings(in: original, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)" in qa and "throw AIGenerationError.unresolvedAppChecks(remaining)" in qa
 assert 'issue.hasPrefix("Native navigation:")' in ai, "Blank native tabs must trigger automatic repair"

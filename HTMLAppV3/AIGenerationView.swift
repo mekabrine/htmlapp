@@ -736,6 +736,11 @@ struct AIGenerationView: View {
                 }
             }
         }
+        .sheet(item: $session.accessPrompt) { prompt in
+            ForgeAppAccessSheet(prompt: prompt) { grants in
+                session.resolveAccess(grants)
+            }
+        }
         .sheet(isPresented: $showDetails) {
             ForgeDetailsView(
                 plan: session.refinedBrief,
@@ -1745,6 +1750,7 @@ struct AIGenerationView: View {
                             active: true,
                             runs: workTracker.recentRuns,
                             recentSteps: session.activity,
+                            pulse: session.editPulse,
                             skippableStep: currentSkippableStep,
                             onSkip: skipCurrentOptionalStep,
                             onStop: demoMode ? nil : { stopKeepingDraft() },
@@ -2481,6 +2487,9 @@ struct AIGenerationView: View {
                 }
                 AIDebugTraceStore.shared.finish(outcome: outcome + (session.errorMessage.map { ": " + $0 } ?? ""))
             }
+            connectLibraryForCrossApp()
+            await session.prepareCrossAppAccess(request: originalPrompt, excludingAppID: nil)
+            guard !Task.isCancelled else { return }
             let webReport: String
             var preplanned: AIPlanningResult?
             if !attachments.items.isEmpty, let pendingPreflight {
@@ -2672,6 +2681,9 @@ struct AIGenerationView: View {
             if captureScreen && captureImage, let screenshot = await context.screenshot() {
                 editAttachments.append(screenshot)
             }
+            guard !Task.isCancelled else { return }
+            connectLibraryForCrossApp()
+            await session.prepareCrossAppAccess(request: change, excludingAppID: existingApp?.id)
             guard !Task.isCancelled else { return }
             let researchRequest = """
 Existing HTMLApp goal:
@@ -2956,6 +2968,7 @@ Requested edit:
                 session.errorMessage = store.errorMessage ?? "Could not save the app. Your draft is available to retry."
                 return
             }
+            await applyCrossAppResults(savedID: savedID)
             if let confirmedVenue {
                 do { try ForgeVenueSeed.save(confirmedVenue, appID: savedID) }
                 catch { store.notice = "App saved. The destination could not be saved on this device. Choose it in the app." }
@@ -2969,6 +2982,53 @@ Requested edit:
             runtimeCreationID = UUID().uuidString
             saving = false
             dismiss()
+        }
+    }
+
+    /// Gives Forge read access to the library inventory for cross-app requests.
+    private func connectLibraryForCrossApp() {
+        let library = store
+        session.libraryApps = { library.apps }
+        session.libraryFolderName = { app in
+            library.folders.first { $0.id == app.folderID }?.name ?? app.folderName
+        }
+    }
+
+    /// After saving, applies the approved changes to other apps (each keeps an
+    /// undo checkpoint) and records the runtime links the user approved.
+    private func applyCrossAppResults(savedID: String) async {
+        let savedName = store.apps.first { $0.id == savedID }?.name ?? "This app"
+        var updated: [String] = []
+        var skipped: [String] = []
+        for edit in session.otherAppEdits {
+            guard let current = store.apps.first(where: { $0.id == edit.appID }) else { continue }
+            // Don't overwrite an app that changed since Forge read it.
+            guard current.html == edit.originalHTML else { skipped.append(current.name); continue }
+            await store.updateFromAI(current, html: edit.html, summary: current.summary,
+                                     note: "Forge changed this app to work with \(savedName).")
+            if store.apps.first(where: { $0.id == edit.appID })?.html == edit.html {
+                updated.append(current.name)
+            } else {
+                skipped.append(current.name)
+            }
+        }
+        for (appID, grant) in session.crossAppGrants {
+            guard let provider = store.apps.first(where: { $0.id == appID }) else { continue }
+            HTMLAppLinkStore.grant(consumer: savedID, consumerName: savedName,
+                                   provider: appID, providerName: provider.name,
+                                   scopes: grant.edit ? [.read, .write] : [.read])
+            if grant.edit {
+                // The edited app was changed to work with this one, so it may use its data too.
+                HTMLAppLinkStore.grant(consumer: appID, consumerName: provider.name,
+                                       provider: savedID, providerName: savedName, scopes: [.read, .write])
+            }
+        }
+        session.finishCrossAppRun()
+        if !updated.isEmpty || !skipped.isEmpty {
+            var parts: [String] = []
+            if !updated.isEmpty { parts.append("Also updated " + updated.joined(separator: ", ") + ".") }
+            if !skipped.isEmpty { parts.append("Didn't change " + skipped.joined(separator: ", ") + " because it changed while Forge worked.") }
+            store.notice = parts.joined(separator: " ")
         }
     }
 
@@ -3219,7 +3279,7 @@ private struct ForgeDetailsView: View {
         switch tab {
         case "Research": return research.isEmpty ? "No public-web research was needed or available for this run." : research
         case "QA": return qa.isEmpty ? "QA has not produced a report yet." : qa
-        case "Debug": return debug.isEmpty ? "No active debug trace." : debug
+        case "Debug": return debug.isEmpty ? "No active debug trace." : AIDebugTraceStore.displayTail(debug)
         default: return plan.isEmpty ? "The product plan is not available yet." : plan
         }
     }

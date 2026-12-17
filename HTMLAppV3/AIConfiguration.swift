@@ -62,7 +62,7 @@ enum AIModelRole: String, CaseIterable, Identifiable {
         case .research: return "Research Agent"
         case .ui: return "UI Overhaul"
         case .icon: return "Icon & Asset Artist"
-        case .verifier: return "QA Verifier"
+        case .verifier: return "App Tester"
         }
     }
 
@@ -73,7 +73,7 @@ enum AIModelRole: String, CaseIterable, Identifiable {
         case .research: return "Chooses searches/pages and summarizes current web evidence."
         case .ui: return "Optionally performs a conservative visual refinement after the functional build."
         case .icon: return "Designs app icons and generated visual assets using IconScript."
-        case .verifier: return "Audits finished apps, proposes exact repairs, and rechecks them before save."
+        case .verifier: return "Tests finished apps: diagnoses failed checks, plans exact repairs and reviews edits before save."
         }
     }
 }
@@ -173,6 +173,11 @@ RESEARCH RESULTS
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: iconModelKey) }
     }
 
+    /// The App Tester model exactly as the user typed it; empty means "use the coding model".
+    static var verifierModelOverride: String {
+        UserDefaults.standard.string(forKey: verifierModelKey)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    }
+
     static var verifierModel: String {
         get { UserDefaults.standard.string(forKey: verifierModelKey)?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? model }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: verifierModelKey) }
@@ -223,6 +228,16 @@ RESEARCH RESULTS
         UserDefaults.standard.set(config.model.trimmingCharacters(in: .whitespacesAndNewlines), forKey: prefix + ".model")
         if config.apiKey.isEmpty { KeychainValueStore.delete(account: prefix + ".key") }
         else { KeychainValueStore.write(config.apiKey, account: prefix + ".key") }
+    }
+
+    /// App Tester: a model the user picked explicitly is used even in QUICK!
+    /// runs; otherwise it follows the normal routing for the verifier role.
+    static var testerConfiguration: AIProviderConfiguration {
+        if verifierModelOverride.isEmpty || usesSpecialistProvider(for: .verifier) {
+            return configuration(for: .verifier)
+        }
+        return AIProviderConfiguration(compatibility: compatibility, apiURL: apiURL,
+                                       model: verifierModelOverride, apiKey: apiKey)
     }
 
     static func configuration(for role: AIModelRole) -> AIProviderConfiguration {

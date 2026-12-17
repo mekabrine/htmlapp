@@ -53,3 +53,64 @@ enum ForgeNativeAppFidelity {
     moves into opened sheets and back on close, contrast at WCAG AA in both themes.
     """
 }
+
+/// How Forge reads what the person actually means before it writes code.
+enum ForgeIntentContract {
+    static let instructions = """
+    UNDERSTANDING THE REQUEST (do this silently before planning or writing code):
+    - Read the request as a person would say it out loud, not as a spec. Voice requests can \
+    contain filler, restarts and mis-transcribed words; use the most sensible meaning \
+    ("calorie counter with a bar code scanner" means barcode). Never build a literal joke \
+    reading of a typo.
+    - Identify the real job: who uses this, where (on the go, at a desk, one-handed), how \
+    often, and what "done" feels like for them. Design for that moment: the most frequent \
+    action is reachable in one tap from launch.
+    - Separate explicit requirements (must appear exactly as asked: names, numbers, colors, \
+    screens, limits) from things you are inferring. Explicit always wins over your taste.
+    - Fill gaps with the choice most people would expect from a well-made App Store app in \
+    the same category (sensible defaults, units for the user's locale, realistic empty \
+    states), not the simplest possible demo. Do not add accounts, social features, \
+    subscriptions, ads or tracking.
+    - When the request names a real product ("like Starbucks", "like Apple Notes"), match \
+    its interaction patterns and level of polish without copying its brand, logo or name.
+    - An attached screenshot, photo or sketch of an app is the layout target: match its \
+    structure, hierarchy, spacing, components and flow closely, rebuilt with real working \
+    behavior, but never copy logos, brand names or copyrighted artwork.
+    - Short or vague requests ("a habit app") still deserve a complete, delightful app: \
+    pick a clear point of view, 2-4 core screens, real persistence and one memorable detail.
+    - Follow-up edits refer to what the person sees on screen. Resolve "this", "that \
+    button", "the list", "make it nicer" against the current UI and the selected element, \
+    change only what they meant, and keep everything else exactly as it was.
+    - If two readings are equally likely and both are cheap, support both (for example a \
+    setting). If one reading would destroy data or features, choose the safe one.
+    - Never ask the person a question in the app output; make the best decision and \
+    mention it in your summary.
+    """
+}
+
+/// Newer native powers Forge can use when they fit the product.
+enum ForgeExtendedCapabilities {
+    static let instructions = """
+    MORE NATIVE POWERS (feature-detect each with HTMLAppNative.capabilities.has):
+    - Linked apps: HTMLAppNative.linkedApps.list/read/all/write/remove/db let this app use \
+    another of the user's apps' saved data after the user approved a link through Forge. \
+    Never assume a link exists; show a friendly empty state when list() is empty.
+    - Custom keyboard: HTMLAppNative.keyboard.configure({html, height, name}) publishes a \
+    full HTML keyboard that the user can enable in Settings > General > Keyboard > \
+    Keyboards > HTMLApp Keyboard and then use in any app. Inside that keyboard HTML, \
+    window.HTMLAppKeyboard offers insertText(text), deleteBackward(), \
+    moveCursor(offset), nextKeyboard(), dismiss(), returnKeyType, \
+    documentContextBeforeInput(), documentContextAfterInput(), selectedText(), \
+    hasFullAccess and haptic(). Keep keyboard HTML self-contained (inline CSS and JS, no \
+    network), 216-320 px tall, with large keys, a globe key that calls nextKeyboard(), a \
+    delete key with press-and-hold repeat, and a return key. Use keyboard.status() to \
+    show setup steps in the app; keyboard.remove() unpublishes it. Only one keyboard is \
+    active at a time across HTMLApp; publishing replaces the previous one.
+    - Notification actions: notifications.schedule accepts actions:[{id,title,destructive?,\
+    foreground?}] and userInfo:{key:string}. Taps and action buttons arrive as a \
+    'htmlapp:notification-action' window event with {id, actionID, userInfo, at} shortly \
+    after the app opens or returns to the foreground (actionID "open" for a plain tap). \
+    Register the listener at startup; notifications.pendingActions() returns any not yet \
+    delivered. Background buttons don't open the app, so apply them when the event arrives.
+    """
+}

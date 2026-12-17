@@ -82,7 +82,10 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
         }
         controlResumeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification,
             object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.emitSystemControlState() }
+            Task { @MainActor in
+                self?.emitSystemControlState()
+                self?.deliverPendingNotificationActions(after: 0.6)
+            }
         }
         motionBackgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
@@ -2093,6 +2096,8 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             withPermission(.notifications, id: id) { [weak self] in self?.scheduleNotification(id: id, args: args) }
         case "notifications.cancel":
             cancelNotifications(id: id, args: args)
+        case "notifications.pendingActions":
+            resolve(id, value: ["actions": appID == "PREVIEW" ? [] : HTMLAppNotificationActionStore.drain(appID: appID)])
         case "biometrics.authenticate":
             withPermission(.biometrics, id: id) { [weak self] in self?.authenticate(id: id, args: args) }
         case "secureStorage.set":
@@ -2101,6 +2106,26 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             secureStorageGet(id: id, args: args)
         case "secureStorage.remove":
             secureStorageRemove(id: id, args: args)
+        case "keyboard.configure":
+            configureKeyboard(id: id, args: args)
+        case "keyboard.status":
+            let current = HTMLAppKeyboardStore.load()
+            resolve(id, value: [
+                "available": HTMLAppKeyboardStore.isAvailable,
+                "published": current != nil,
+                "isThisApp": current?.appID == appID,
+                "name": current?.name ?? "",
+                "turnedOn": HTMLAppKeyboardStore.lastSeen != nil,
+                "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard"
+            ])
+        case "keyboard.remove":
+            guard appID != "PREVIEW" else { resolve(id, value: ["removed": false, "preview": true]); return }
+            HTMLAppKeyboardStore.remove(ownedBy: appID)
+            resolve(id, value: ["removed": true])
+        case "linkedApps.list":
+            linkedAppsList(id: id)
+        case "linkedApps.read", "linkedApps.all", "linkedApps.write", "linkedApps.remove", "linkedApps.db":
+            linkedAppsCall(method, id: id, args: args)
         case "appStorage.get":
             portableDataGet(id: id, args: args)
         case "appStorage.set":
@@ -2297,6 +2322,21 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
         } catch { reject(id, code: "control_write_failed", message: error.localizedDescription) }
     }
 
+    /// Fires 'htmlapp:notification-action' for notification taps and action
+    /// buttons recorded while the app wasn't running. Called after the page
+    /// loads and whenever HTMLApp becomes active.
+    func deliverPendingNotificationActions(after delay: TimeInterval = 0.8) {
+        guard appID != "PREVIEW" else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, let webView = self.webView else { return }
+            let actions = HTMLAppNotificationActionStore.drain(appID: self.appID)
+            guard !actions.isEmpty,
+                  let data = try? JSONSerialization.data(withJSONObject: actions),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            webView.evaluateJavaScript("(function(list){for(const detail of list){window.dispatchEvent(new CustomEvent('htmlapp:notification-action',{detail}));}})(\(json));")
+        }
+    }
+
     private func emitSystemControlState() {
         guard appID != "PREVIEW", let webView else { return }
         if #available(iOS 18.0, *),
@@ -2410,6 +2450,129 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             }
         }
         presenter.present(sheet, animated: true)
+    }
+
+    // MARK: Custom keyboard
+
+    private func configureKeyboard(id: String, args: [String: Any]) {
+        let html = args["html"] as? String ?? ""
+        guard !html.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              html.utf8.count <= HTMLAppKeyboardStore.maximumBytes else {
+            reject(id, code: "invalid_keyboard", message: "Keyboard HTML must be non-empty and at most 2 MB.")
+            return
+        }
+        guard appID != "PREVIEW" else {
+            // Drafts can't replace the user's active keyboard.
+            resolve(id, value: ["published": false, "preview": true])
+            return
+        }
+        guard HTMLAppKeyboardStore.isAvailable else {
+            reject(id, code: "keyboard_unavailable", message: "This HTMLApp installation can't share data with its keyboard extension.")
+            return
+        }
+        let name = (args["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let height = (args["height"] as? Double) ?? (args["height"] as? Int).map(Double.init) ?? 260
+        let definition = HTMLAppKeyboardDefinition(
+            appID: appID, appName: name.isEmpty ? "HTMLApp" : String(name.prefix(40)),
+            name: name.isEmpty ? "HTMLApp Keyboard" : String(name.prefix(40)), html: html,
+            height: min(HTMLAppKeyboardStore.maximumHeight, max(HTMLAppKeyboardStore.minimumHeight, height)),
+            updatedAt: Date())
+        guard HTMLAppKeyboardStore.save(definition) else {
+            reject(id, code: "keyboard_write_failed", message: "The keyboard could not be saved. Free some storage and try again.")
+            return
+        }
+        resolve(id, value: ["published": true, "turnedOn": HTMLAppKeyboardStore.lastSeen != nil])
+    }
+
+    // MARK: Linked apps (user-approved cross-app data)
+
+    private func linkedScopes(_ provider: String) -> Set<HTMLAppLinkScope> {
+        if appID == "PREVIEW" { return HTMLAppLinkStore.previewScopes[provider] ?? [] }
+        return HTMLAppLinkStore.scopes(consumer: appID, provider: provider)
+    }
+
+    private func linkedAppsList(id: String) {
+        let items: [[String: Any]]
+        if appID == "PREVIEW" {
+            items = HTMLAppLinkStore.previewScopes.map { entry in
+                ["appID": entry.key, "name": HTMLAppLinkStore.previewNames[entry.key] ?? "",
+                 "canWrite": entry.value.contains(.write)]
+            }
+        } else {
+            items = HTMLAppLinkStore.links(for: appID).map { link in
+                ["appID": link.providerID, "name": link.providerName, "canWrite": link.canWrite]
+            }
+        }
+        resolve(id, value: ["apps": items])
+    }
+
+    private func linkedAppsCall(_ method: String, id: String, args: [String: Any]) {
+        let provider = (args["appID"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let scopes = linkedScopes(provider)
+        guard !provider.isEmpty, provider != appID, scopes.contains(.read) else {
+            reject(id, code: "not_linked", message: "This app isn't linked to that app. Ask Forge to connect them; the user approves each link.")
+            return
+        }
+        let dbMethod = args["method"] as? String ?? ""
+        let readOnlyDB: Set<String> = ["db.get", "db.query", "db.count", "db.search"]
+        let writableDB: Set<String> = ["db.put", "db.delete"]
+        if method == "linkedApps.db", !readOnlyDB.contains(dbMethod), !writableDB.contains(dbMethod) {
+            reject(id, code: "unsupported_method", message: "linkedApps.db supports db.get, db.query, db.count, db.search, db.put and db.delete.")
+            return
+        }
+        let writing = method == "linkedApps.write" || method == "linkedApps.remove" ||
+            (method == "linkedApps.db" && writableDB.contains(dbMethod))
+        if writing && !scopes.contains(.write) {
+            reject(id, code: "read_only_link", message: "This link only allows reading the other app's data.")
+            return
+        }
+        if writing && appID == "PREVIEW" {
+            // Testing never changes another app's real data.
+            resolve(id, value: ["saved": true, "simulated": true])
+            return
+        }
+        let key = (args["key"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if method == "linkedApps.read" || method == "linkedApps.write" || method == "linkedApps.remove" {
+            guard !key.isEmpty, key.count <= 200 else {
+                reject(id, code: "invalid_key", message: "Portable app-data keys must be 1-200 characters.")
+                return
+            }
+        }
+        do {
+            switch method {
+            case "linkedApps.read":
+                let stored = try HTMLAppPortableDataStore.allChecked(appID: provider)[key]
+                resolve(id, value: ["value": stored as Any? ?? NSNull()])
+            case "linkedApps.all":
+                resolve(id, value: ["values": try HTMLAppPortableDataStore.allChecked(appID: provider)])
+            case "linkedApps.write":
+                let value = args["value"] as? String ?? ""
+                guard value.utf8.count <= 4 * 1024 * 1024 else {
+                    reject(id, code: "value_too_large", message: "One portable app-data value cannot exceed 4 MB.")
+                    return
+                }
+                try HTMLAppPortableDataStore.setChecked(appID: provider, key: key, value: value)
+                resolve(id, value: ["saved": true])
+            case "linkedApps.remove":
+                try HTMLAppPortableDataStore.removeChecked(appID: provider, key: key)
+                resolve(id, value: ["removed": true])
+            default:
+                let dbArgs = args["args"] as? [String: Any] ?? [:]
+                if dbMethod == "db.search" {
+                    guard let collection = dbArgs["collection"] as? String, let text = dbArgs["text"] as? String else {
+                        reject(id, code: "invalid_search", message: "Collection and text are required.")
+                        return
+                    }
+                    let items = try HTMLAppDocumentDatabase.search(appID: provider, collection: collection, text: text,
+                                                                   limit: dbArgs["limit"] as? Int ?? 50)
+                    resolve(id, value: ["items": items])
+                } else {
+                    resolve(id, value: try HTMLAppDocumentDatabase.perform(appID: provider, method: dbMethod, args: dbArgs))
+                }
+            }
+        } catch {
+            reject(id, code: "linked_storage_failed", message: "The linked app's data could not be used. It may have been deleted or is out of space.")
+        }
     }
 
     private func portableDataGet(id: String, args: [String: Any]) {
@@ -3653,15 +3816,68 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
                 let fireDate = self.date(from: args["at"])
                 let seconds = max(1, fireDate?.timeIntervalSinceNow ?? (args["afterSeconds"] as? Double ?? 1))
                 let trigger = UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false)
+
+                // Tag the notification with its app so taps and action buttons reach it.
+                var userInfo: [String: Any] = ["htmlAppID": self.appID]
+                if let extra = args["userInfo"] as? [String: Any] {
+                    var strings: [String: String] = [:]
+                    for (key, value) in extra.prefix(20) where key.count <= 64 {
+                        strings[key] = String(String(describing: value).prefix(500))
+                    }
+                    userInfo["htmlAppUserInfo"] = strings
+                }
+                let actions = Self.notificationActions(from: args["actions"])
+                let category: UNNotificationCategory?
+                if actions.isEmpty {
+                    category = nil
+                } else {
+                    let signature = actions.map { "\($0.identifier):\($0.title):\($0.options.rawValue)" }.joined(separator: "|")
+                    var hash: UInt64 = 5381
+                    for byte in signature.utf8 { hash = (hash &* 33) ^ UInt64(byte) }
+                    let categoryID = "htmlapp.actions.\(self.appID).\(String(hash, radix: 36))"
+                    category = UNNotificationCategory(identifier: categoryID, actions: actions, intentIdentifiers: [], options: [])
+                    content.categoryIdentifier = categoryID
+                    userInfo["htmlAppForegroundActions"] = actions.filter { $0.options.contains(.foreground) }.map(\.identifier)
+                }
+                content.userInfo = userInfo
                 let request = UNNotificationRequest(identifier: identifier, content: content, trigger: trigger)
 
-                UNUserNotificationCenter.current().add(request) { error in
-                    Task { @MainActor in
-                        if let error { self.reject(id, code: "notification_failed", message: error.localizedDescription) }
-                        else { self.resolve(id, value: ["id": identifier, "scheduled": true]) }
+                let center = UNUserNotificationCenter.current()
+                let add = {
+                    center.add(request) { error in
+                        Task { @MainActor in
+                            if let error { self.reject(id, code: "notification_failed", message: error.localizedDescription) }
+                            else { self.resolve(id, value: ["id": identifier, "scheduled": true]) }
+                        }
                     }
                 }
+                if let category {
+                    // Categories must be registered before the notification is added.
+                    center.getNotificationCategories { existing in
+                        var merged = existing.filter { $0.identifier != category.identifier }
+                        merged.insert(category)
+                        center.setNotificationCategories(merged)
+                        add()
+                    }
+                } else {
+                    add()
+                }
             }
+        }
+    }
+
+    /// Up to four buttons: [{id, title, destructive?, foreground?}].
+    private static func notificationActions(from raw: Any?) -> [UNNotificationAction] {
+        guard let items = raw as? [[String: Any]] else { return [] }
+        return items.prefix(4).compactMap { item in
+            guard let id = (item["id"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  id.range(of: #"^[A-Za-z0-9_.-]{1,64}$"#, options: .regularExpression) != nil,
+                  let title = (item["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !title.isEmpty else { return nil }
+            var options: UNNotificationActionOptions = []
+            if item["destructive"] as? Bool == true { options.insert(.destructive) }
+            if item["foreground"] as? Bool == true { options.insert(.foreground) }
+            return UNNotificationAction(identifier: id, title: String(title.prefix(40)), options: options)
         }
     }
 
@@ -4668,7 +4884,8 @@ enum HTMLNativeAPIScript {
         notifications: {
           schedule: (notification) => call('notifications.schedule', notification || {}),
           installSound: (name, base64) => call('notifications.installSound', {name, base64}),
-          cancel: (options = {}) => call('notifications.cancel', options)
+          cancel: (options = {}) => call('notifications.cancel', options),
+          pendingActions: async () => (await call('notifications.pendingActions'))?.actions || []
         },
         biometrics: {
           authenticate: (options = {}) => call('biometrics.authenticate', options)
@@ -4698,6 +4915,38 @@ enum HTMLNativeAPIScript {
             return output;
           },
           clear: () => call('appStorage.clear')
+        },
+        keyboard: {
+          configure: (options = {}) => call('keyboard.configure', {
+            html: String(options.html || ''),
+            height: Number(options.height) || 260,
+            name: String(options.name || document.title || '')
+          }),
+          status: () => call('keyboard.status'),
+          remove: () => call('keyboard.remove')
+        },
+        linkedApps: {
+          list: async () => (await call('linkedApps.list'))?.apps || [],
+          read: async (appID, key) => {
+            const result = await call('linkedApps.read', { appID: String(appID || ''), key: String(key || '') });
+            if (result?.value == null) return null;
+            try { return JSON.parse(result.value); } catch (_) { return result.value; }
+          },
+          all: async (appID) => {
+            const result = await call('linkedApps.all', { appID: String(appID || '') });
+            const output = {};
+            for (const [key, value] of Object.entries(result?.values || {})) {
+              try { output[key] = JSON.parse(value); } catch (_) { output[key] = value; }
+            }
+            return output;
+          },
+          write: (appID, key, value) => call('linkedApps.write', {
+            appID: String(appID || ''), key: String(key || ''), value: JSON.stringify(value)
+          }),
+          remove: (appID, key) => call('linkedApps.remove', { appID: String(appID || ''), key: String(key || '') }),
+          db: (appID, method, args = {}) => call('linkedApps.db', {
+            appID: String(appID || ''), method: String(method || ''), args: args || {}
+          })
         },
         controls: {
           configure: (options = {}) => {

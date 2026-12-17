@@ -200,7 +200,7 @@ jobs:
           VERSION="$(awk -F '"' '/static let compiledVersion =/ {print $2; exit}' HTMLAppV3/HTMLAppWhatsNewView.swift)"
           BUILD="$(awk -F '"' '/static let compiledBuild =/ {print $2; exit}' HTMLAppV3/HTMLAppWhatsNewView.swift)"
           test -n "$VERSION" && test -n "$BUILD"
-          for BUNDLE in "$APP_PATH" "$APP_PATH/PlugIns/HTMLAppWidgets.appex"; do
+          for BUNDLE in "$APP_PATH" "$APP_PATH/PlugIns/HTMLAppWidgets.appex" "$APP_PATH/PlugIns/HTMLAppKeyboard.appex"; do
             PLIST="$BUNDLE/Info.plist"
             test -f "$PLIST"
             for PAIR in "CFBundleShortVersionString:$VERSION" "CFBundleVersion:$BUILD"; do
@@ -262,11 +262,14 @@ jobs:
           cp -R Payload TrollStorePayload
           ldid -SHTMLApp/HTMLApp.entitlements "TrollStorePayload/HTMLApp.app/HTMLApp"
           ldid -SHTMLAppWidgets/HTMLAppWidgets.entitlements "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppWidgets.appex/HTMLAppWidgets"
+          # The keyboard reads the published HTML keyboard from the App Group.
+          test -f "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppKeyboard.appex/HTMLAppKeyboard"
+          ldid -SHTMLAppKeyboard/HTMLAppKeyboard.entitlements "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppKeyboard.appex/HTMLAppKeyboard"
           # The iOS 16+ Whisper framework is embedded but loaded only at runtime.
           if [ -f "TrollStorePayload/HTMLApp.app/Frameworks/HTMLAppWhisper.framework/HTMLAppWhisper" ]; then
             ldid -S "TrollStorePayload/HTMLApp.app/Frameworks/HTMLAppWhisper.framework/HTMLAppWhisper"
           fi
-          for path in "TrollStorePayload/HTMLApp.app/HTMLApp" "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppWidgets.appex/HTMLAppWidgets"; do
+          for path in "TrollStorePayload/HTMLApp.app/HTMLApp" "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppWidgets.appex/HTMLAppWidgets" "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppKeyboard.appex/HTMLAppKeyboard"; do
             ldid -e "$path" > "$path.entitlements.check"
             plutil -lint "$path.entitlements.check"
             grep -q 'group.com.mekabrine.htmlapp' "$path.entitlements.check"

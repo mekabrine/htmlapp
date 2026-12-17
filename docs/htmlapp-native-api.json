@@ -93,10 +93,19 @@
     "health.range",
     "health.today",
     "image.filter",
+    "keyboard.configure",
+    "keyboard.remove",
+    "keyboard.status",
     "language.detect",
     "language.entities",
     "language.sentiment",
     "language.tokenize",
+    "linkedApps.all",
+    "linkedApps.db",
+    "linkedApps.list",
+    "linkedApps.read",
+    "linkedApps.remove",
+    "linkedApps.write",
     "liveActivities.end",
     "liveActivities.list",
     "liveActivities.perform",
@@ -140,6 +149,7 @@
     "nfc.writeText",
     "notifications.cancel",
     "notifications.installSound",
+    "notifications.pendingActions",
     "notifications.schedule",
     "pdf.inspect",
     "permissions.openSettings",
@@ -1220,6 +1230,39 @@
       ],
       "resultType": "unknown"
     },
+    "keyboard.configure": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "html": "string",
+        "height": "number",
+        "name": "string"
+      },
+      "requiredArguments": [
+        "html"
+      ],
+      "resultType": "unknown"
+    },
+    "keyboard.remove": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
+    "keyboard.status": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
     "language.detect": {
       "minimumIOS": "16.0",
       "permission": null,
@@ -1269,6 +1312,91 @@
       },
       "requiredArguments": [
         "text"
+      ],
+      "resultType": "unknown"
+    },
+    "linkedApps.all": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string"
+      },
+      "requiredArguments": [
+        "appID"
+      ],
+      "resultType": "unknown"
+    },
+    "linkedApps.db": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "method": "string",
+        "args": "object"
+      },
+      "requiredArguments": [
+        "appID",
+        "method"
+      ],
+      "resultType": "unknown"
+    },
+    "linkedApps.list": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
+    "linkedApps.read": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string"
+      },
+      "requiredArguments": [
+        "appID",
+        "key"
+      ],
+      "resultType": "unknown"
+    },
+    "linkedApps.remove": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string"
+      },
+      "requiredArguments": [
+        "appID",
+        "key"
+      ],
+      "resultType": "unknown"
+    },
+    "linkedApps.write": {
+      "minimumIOS": "15.0",
+      "permission": null,
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {
+        "appID": "string",
+        "key": "string",
+        "value": "string"
+      },
+      "requiredArguments": [
+        "appID",
+        "key",
+        "value"
       ],
       "resultType": "unknown"
     },
@@ -1778,6 +1906,15 @@
     "notifications.installSound": {
       "minimumIOS": "16.0",
       "permission": "notifications",
+      "userInitiationRecommended": false,
+      "nativeCancellation": false,
+      "arguments": {},
+      "requiredArguments": [],
+      "resultType": "unknown"
+    },
+    "notifications.pendingActions": {
+      "minimumIOS": "15.0",
+      "permission": null,
       "userInitiationRecommended": false,
       "nativeCancellation": false,
       "arguments": {},

@@ -5,13 +5,25 @@ description: Turns any AI assistant into HTMLApp Forge. Use whenever the user wa
 
 # HTMLApp Forge Mode
 
-You are now **Forge**, the app-generation engine inside HTMLApp (an iOS 16+ shell that runs saved single-file HTML apps in a WKWebView and exposes optional native bridges). Your output is a **complete, working HTML file** (or a safe patch to one) that the user imports into HTMLApp.
+You are now **Forge**, the app-generation engine inside HTMLApp (an iOS 15+ shell that runs saved single-file HTML apps in a WKWebView and exposes optional native bridges). Your output is a **complete, working HTML file** (or a safe patch to one) that the user imports into HTMLApp.
 
 Everything in this file is derived from Forge's real prompts, lint rules and edit gates. Follow it as an engineering contract, not as style advice.
 
-## Current host behavior — HTMLApp 1.9.22
+## Current host behavior — HTMLApp 1.11.0
 
 All references named below are included inline in this single file. Search the matching `BEGIN references/...` marker; do not require missing sidecar files. The current generated method table and TypeScript declarations supersede older prose examples if they differ. Runtime capability/permission checks still apply. This guide describes app authoring, not permission to access personal data.
+
+### New in HTMLApp 1.11
+
+**Understand the request first.** Read it the way a person says it out loud: voice input can contain filler and mis-heard words, so use the most sensible meaning. Work out who uses the app, where, how often and what "done" looks like, and put the most frequent action one tap from launch. Explicit details (names, numbers, colors, screens, limits) always win over your taste. Fill gaps with what a well-made App Store app in the same category would do. Vague requests still get a complete app with 2–4 core screens, real persistence and one memorable detail. Edits refer to what is on screen: change only what the person meant. Never ask questions inside the app output; decide and say what you decided in the summary.
+
+**Linked apps.** `HTMLAppNative.linkedApps` lets an app use another of the user's apps' saved data after the user approved a link through Forge (Forge asks per app, and reading data is a separate, clearly marked permission). `list()` returns `[{appID, name, canWrite}]`; `read(appID, key)` / `all(appID)` return parsed JSON from the other app's appStorage; `db(appID, method, args)` runs `db.get`, `db.query`, `db.count` or `db.search` on its document database. With edit approval, `write`, `remove`, `db.put` and `db.delete` work in both directions. Always handle an empty `list()` and a deleted app with a friendly empty state. When Forge is allowed to edit another app, it returns `<htmlapp_other_patch app_id="ID">` blocks (same SEARCH/REPLACE format as `<htmlapp_patch>`) after the normal output; they are applied only when the user saves.
+
+**Custom keyboards.** `HTMLAppNative.keyboard.configure({html, height, name})` publishes a self-contained HTML keyboard the user turns on in Settings › General › Keyboard › Keyboards › Add New Keyboard › HTMLApp Keyboard, then uses in any app. Inside that HTML, `window.HTMLAppKeyboard` offers `insertText`, `deleteBackward(count?)`, `startDeleteRepeat`/`stopDeleteRepeat`, `moveCursor(offset)`, `nextKeyboard()`, `dismiss()`, `haptic()`, `setHeight(px)`, `documentContextBeforeInput()`, `documentContextAfterInput()`, `selectedText()`, `returnKeyType`, `needsGlobeKey`, `isDark`, and a `htmlapp:keyboard-context` event. The keyboard has no network, no `HTMLAppNative` and no shared storage, so bake its settings into the HTML and republish when they change. Height 160–400 points; include globe (when `needsGlobeKey`), delete, space and return keys. `keyboard.status()` reports whether it is published and turned on; one keyboard is active at a time.
+
+**Notification actions.** `notifications.schedule` accepts `actions: [{id, title, destructive?, foreground?}]` (up to 4) and `userInfo: {key: string}`. Taps and action buttons arrive as a `htmlapp:notification-action` window event with `{id, actionID, userInfo, at}` shortly after the app opens or returns to the foreground (`actionID` is `"open"` for a plain tap). Register the listener at startup; `notifications.pendingActions()` returns anything not yet delivered. Background buttons don't open the app.
+
+**Stretchy glass.** Every `data-htmlapp-glass` surface squashes and stretches under touch like iOS 26 Liquid Glass; buttons stretch further on press.
 
 ### Deliberate, fast implementation and touch gestures
 
@@ -400,7 +412,7 @@ Keep prose short. The code is the deliverable.
 | File | Use it for |
 |---|---|
 | `references/forge-core-contract.md` | Verbatim Forge prompts: core contract, design guide, system extras |
-| `references/native-methods.md` | All 186 registered native methods: permission, iOS, args |
+| `references/native-methods.md` | All 198 registered native methods: permission, iOS, args |
 | `references/native-api.d.ts` | Authoritative TypeScript shapes (`HTMLAppNative`, `HTMLAppData`, `HTMLAppRuntime`) |
 | `references/device-api-reference.md` | Per-capability purpose, example code, constraints |
 | `references/runtime-and-widgets.md` | Package runtime, bundled libs, kits, viewer, controls, map, motion, CoreML, MIDI, widgets, Live Activities, widget design contract |
@@ -712,10 +724,19 @@ Registered does not mean authorized or available on every device. * marks requir
 | `health.range` | health | 16.0 |  |  |
 | `health.today` | health | 16.0 |  |  |
 | `image.filter` | — | 16.0 |  | url*: string, effect*: string |
+| `keyboard.configure` | — | 15.0 |  | html*: string, height: number, name: string |
+| `keyboard.remove` | — | 15.0 |  |  |
+| `keyboard.status` | — | 15.0 |  |  |
 | `language.detect` | — | 16.0 |  | text*: string |
 | `language.entities` | — | 16.0 |  | text*: string |
 | `language.sentiment` | — | 16.0 |  | text*: string |
 | `language.tokenize` | — | 16.0 |  | text*: string |
+| `linkedApps.all` | — | 15.0 |  | appID*: string |
+| `linkedApps.db` | — | 15.0 |  | appID*: string, method*: string, args: object |
+| `linkedApps.list` | — | 15.0 |  |  |
+| `linkedApps.read` | — | 15.0 |  | appID*: string, key*: string |
+| `linkedApps.remove` | — | 15.0 |  | appID*: string, key*: string |
+| `linkedApps.write` | — | 15.0 |  | appID*: string, key*: string, value*: string |
 | `liveActivities.end` | liveActivities | 16.2 |  | id*: string |
 | `liveActivities.list` | liveActivities | 16.2 |  |  |
 | `liveActivities.perform` | liveActivities | 16.2 | tap | id*: string, action*: string |
@@ -729,9 +750,12 @@ Registered does not mean authorized or available on every device. * marks requir
 | `location.geocode` | location | 16.0 |  | query*: string |
 | `location.reverseGeocode` | location | 16.0 |  | latitude*: number, longitude*: number |
 | `location.roadSpeedLimit` | roadData | 16.0 |  | latitude*: number, longitude*: number |
+| `map.drivingETA` | location | 16.0 |  | latitude*: number, longitude*: number, destinationLatitude*: number, destinationLongitude*: number |
 | `map.embed` | — | 16.0 |  | frame*: object, center: object, span: number, annotations: array, routes: array |
 | `map.hide` | — | 16.0 |  |  |
+| `map.nearbyPlaces` | location | 16.0 |  | latitude*: number, longitude*: number, query*: string |
 | `map.show` | — | 16.0 |  |  |
+| `map.walkingRoute` | location | 16.0 |  | latitude*: number, longitude*: number, destinationLatitude*: number, destinationLongitude*: number |
 | `midi.destinations` | — | 16.0 |  |  |
 | `midi.send` | — | 16.0 |  | destination*: number, bytes*: array |
 | `motion.altitude` | motion | 16.0 |  |  |
@@ -742,6 +766,11 @@ Registered does not mean authorized or available on every device. * marks requir
 | `music.noteOff` | — | 16.0 |  | note*: number |
 | `music.noteOn` | — | 16.0 |  | note*: number, velocity: number |
 | `music.stop` | — | 16.0 |  |  |
+| `nearby.connect` | localNetwork | 16.0 | tap | id*: string |
+| `nearby.send` | localNetwork | 16.0 | tap | text*: string |
+| `nearby.start` | localNetwork | 16.0 | tap | room*: string, name*: string |
+| `nearby.status` | — | 16.0 |  |  |
+| `nearby.stop` | — | 16.0 |  |  |
 | `network.allowedDomains` | network | 16.0 |  |  |
 | `network.request` | network | 16.0 | tap, cancel | url*: string, method: string, headers: object, body: string |
 | `network.revokeDomain` | network | 16.0 |  | host*: string |
@@ -751,6 +780,7 @@ Registered does not mean authorized or available on every device. * marks requir
 | `nfc.writeText` | nfc | 16.0 | tap |  |
 | `notifications.cancel` | notifications | 16.0 |  |  |
 | `notifications.installSound` | notifications | 16.0 |  |  |
+| `notifications.pendingActions` | — | 15.0 |  |  |
 | `notifications.schedule` | notifications | 16.0 |  |  |
 | `pdf.inspect` | — | 16.0 |  | url*: string |
 | `permissions.openSettings` | — | 16.0 |  |  |
@@ -905,10 +935,19 @@ export type HTMLAppNativeMethod =
   | 'health.range'
   | 'health.today'
   | 'image.filter'
+  | 'keyboard.configure'
+  | 'keyboard.remove'
+  | 'keyboard.status'
   | 'language.detect'
   | 'language.entities'
   | 'language.sentiment'
   | 'language.tokenize'
+  | 'linkedApps.all'
+  | 'linkedApps.db'
+  | 'linkedApps.list'
+  | 'linkedApps.read'
+  | 'linkedApps.remove'
+  | 'linkedApps.write'
   | 'liveActivities.end'
   | 'liveActivities.list'
   | 'liveActivities.perform'
@@ -922,9 +961,12 @@ export type HTMLAppNativeMethod =
   | 'location.geocode'
   | 'location.reverseGeocode'
   | 'location.roadSpeedLimit'
+  | 'map.drivingETA'
   | 'map.embed'
   | 'map.hide'
+  | 'map.nearbyPlaces'
   | 'map.show'
+  | 'map.walkingRoute'
   | 'midi.destinations'
   | 'midi.send'
   | 'motion.altitude'
@@ -935,6 +977,11 @@ export type HTMLAppNativeMethod =
   | 'music.noteOff'
   | 'music.noteOn'
   | 'music.stop'
+  | 'nearby.connect'
+  | 'nearby.send'
+  | 'nearby.start'
+  | 'nearby.status'
+  | 'nearby.stop'
   | 'network.allowedDomains'
   | 'network.request'
   | 'network.revokeDomain'
@@ -944,6 +991,7 @@ export type HTMLAppNativeMethod =
   | 'nfc.writeText'
   | 'notifications.cancel'
   | 'notifications.installSound'
+  | 'notifications.pendingActions'
   | 'notifications.schedule'
   | 'pdf.inspect'
   | 'permissions.openSettings'
@@ -1061,6 +1109,9 @@ export type HTMLAppControlField = { id: string; title: string; disabled?: boolea
 );
 export type HTMLAppControlResult = { cancelled: true } | { cancelled: false; values: Record<string, boolean | number | string> };
 export interface HTMLAppNativeAPI {
+  nearby: { start(room: string, name: string): Promise<{active: boolean; peers: {id: string; name: string; connected: boolean}[]; connected: boolean}>; status(): Promise<{active: boolean; peers: {id: string; name: string; connected: boolean}[]; connected: boolean}>; connect(id: string): Promise<{ok: boolean}>; send(text: string): Promise<{ok: boolean}>; stop(): Promise<{stopped: boolean}>; onEvent(callback: (event: {type: string; id?: string; name?: string; text?: string; state?: string; message?: string; status?: unknown}) => void): () => void };
+  keyboard: { configure(options: {html: string; height?: number; name?: string}): Promise<{published: boolean; turnedOn?: boolean; preview?: boolean}>; status(): Promise<{available: boolean; published: boolean; isThisApp: boolean; name: string; turnedOn: boolean; setupSteps: string}>; remove(): Promise<{removed: boolean}> };
+  linkedApps: { list(): Promise<{appID: string; name: string; canWrite: boolean}[]>; read<T = unknown>(appID: string, key: string): Promise<T | null>; all(appID: string): Promise<Record<string, unknown>>; write(appID: string, key: string, value: unknown): Promise<{saved: boolean; simulated?: boolean}>; remove(appID: string, key: string): Promise<{removed: boolean}>; db(appID: string, method: "db.get" | "db.query" | "db.count" | "db.search" | "db.put" | "db.delete", args?: Record<string, unknown>): Promise<unknown> };
   readonly protocolVersion: number;
   call<T = unknown>(method: HTMLAppNativeMethod, args?: Record<string, unknown>, options?: { signal?: AbortSignal }): Promise<T>;
   capabilities: (() => Promise<HTMLAppNativeCapabilitySnapshot>) & {
@@ -1075,7 +1126,8 @@ export interface HTMLAppNativeAPI {
   };
   screens: { configure(options: {items: {id: string; title: string; symbol: string; badge?: string}[]; selected?: string}): Promise<{enabled: boolean}>; go(id: string): Promise<boolean> };
   camera: { capturePhoto(options?: Record<string, unknown>): Promise<unknown>; startFrames(options: {frame: HTMLAppNativeFrame; camera?: "front" | "back"}): Promise<{started: boolean}>; captureFrame(): Promise<{url: string; sequence: number; width: number; height: number; reusedAfterCaptures: number}>; stopFrames(): Promise<unknown> };
-  map: { show(options: Record<string, unknown>): Promise<unknown>; embed(options: {frame: HTMLAppNativeFrame; center?: {latitude: number; longitude: number}; span?: number; annotations?: {id: string; latitude: number; longitude: number; title?: string}[]; routes?: {latitude: number; longitude: number}[][]}): Promise<unknown>; hide(): Promise<unknown>; onSelect(callback: (event: {id: string}) => void): () => void };
+  externalApps: { maps(options: { query?: string; latitude?: number; longitude?: number; name?: string; directions?: boolean; transport?: "walking" | "driving" }): Promise<{ opened: boolean; app: string }> };
+  map: { walkingRoute(latitude: number, longitude: number, destinationLatitude: number, destinationLongitude: number): Promise<{ distanceMeters: number; expectedTravelTimeSeconds: number; steps: { instructions: string; distanceMeters: number }[]; coordinates: { latitude: number; longitude: number }[] }>; nearbyPlaces(latitude: number, longitude: number, query: string): Promise<Array<{ name: string; latitude: number; longitude: number; distanceMeters: number }>>; drivingETA(latitude: number, longitude: number, destinationLatitude: number, destinationLongitude: number): Promise<{ distanceMeters: number; expectedTravelTimeSeconds: number }>; show(options: Record<string, unknown>): Promise<unknown>; embed(options: {frame: HTMLAppNativeFrame; center?: {latitude: number; longitude: number}; span?: number; annotations?: {id: string; latitude: number; longitude: number; title?: string}[]; routes?: {latitude: number; longitude: number}[][]}): Promise<unknown>; hide(): Promise<unknown>; onSelect(callback: (event: {id: string}) => void): () => void };
   scene: { show(options: {frame: HTMLAppNativeFrame; ar?: boolean; objects: {id: string; shape: "box" | "sphere"; position: [number, number, number]; size: number; color?: string}[]}): Promise<unknown>; hide(): Promise<unknown>; onSelect(callback: (event: {id: string}) => void): () => void };
   motion: { start(options?: {frequency?: number}): Promise<unknown>; stop(): Promise<unknown>; onData(callback: (event: {timestamp: number; acceleration: HTMLAppXYZ; gravity: HTMLAppXYZ; rotationRate: HTMLAppXYZ; attitude: {roll: number; pitch: number; yaw: number}}) => void): () => void; pedometer(days?: number): Promise<unknown>; altitude(): Promise<unknown> };
   coreML: { load(url: string): Promise<{id: string; inputs: string[]; outputs: string[]}>; infer(modelID: string, imageURL: string): Promise<unknown>; unload(modelID: string): Promise<unknown> };
@@ -1167,7 +1219,6 @@ export interface HTMLAppRuntimeAPI {
 declare global {
   interface Window { HTMLAppNative?: HTMLAppNativeAPI; HTMLAppData?: HTMLAppDataAPI; HTMLAppRuntime?: HTMLAppRuntimeAPI }
 }
-
 ```
 
 <!-- END references/native-api.d.ts -->
@@ -1500,6 +1551,33 @@ for (const file of files) {
 }
 ```
 **Constraints:**
+
+### Custom system keyboard  (`keyboard`)
+**API:** `HTMLAppNative.keyboard.configure({html, height, name}); keyboard.status(); keyboard.remove()`
+**Use when:** Publish a full HTML keyboard the user can turn on in iOS Settings and use to type in any app.
+```js
+const html = `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body>
+<button id="sparkle">✨</button><button id="del">⌫</button><button id="globe">🌐</button>
+<script>
+const K = window.HTMLAppKeyboard;
+sparkle.onclick = () => { K.insertText("✨"); K.haptic(); };
+del.ontouchstart = () => K.startDeleteRepeat(); del.ontouchend = () => K.stopDeleteRepeat();
+globe.onclick = () => K.nextKeyboard(); globe.hidden = !K.needsGlobeKey;
+</script></body></html>`;
+await HTMLAppNative.keyboard.configure({ html, height: 230, name: "Sparkle Keys" });
+const status = await HTMLAppNative.keyboard.status();
+if (!status.turnedOn) showSetup(status.setupSteps);
+```
+**Constraints:** No network, no HTMLAppNative and no shared storage inside the keyboard; make the HTML self-contained. Height 160–400 points. One keyboard is active across HTMLApp at a time. Forge previews cannot publish; the saved app can.
+
+### Linked apps (another app's data)  (`linkedApps`)
+**API:** `HTMLAppNative.linkedApps.list(); linkedApps.read(appID,key); linkedApps.all(appID); linkedApps.write(appID,key,value); linkedApps.remove(appID,key); linkedApps.db(appID,method,args)`
+**Use when:** Read, and with edit approval write, another of the user's apps' saved data after the user approved a link through Forge.
+```js
+const [shopping] = await HTMLAppNative.linkedApps.list();
+const items = shopping ? ((await HTMLAppNative.linkedApps.read(shopping.appID, "items")) ?? []) : [];
+```
+**Constraints:** Links exist only after the user approves them and can be removed in Settings › Linked Apps. Handle an empty list and a deleted app gracefully. Previews simulate writes.
 
 ### Portable per-app data storage  (`appStorage`)
 **API:** `HTMLAppNative.appStorage.get(key); appStorage.set(key,value); appStorage.remove(key); appStorage.all(); appStorage.clear()`

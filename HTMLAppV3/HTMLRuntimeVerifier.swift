@@ -395,6 +395,37 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
                 mockAppStorage.removeAll()
                 ok = true
                 value = ["cleared": true]
+            case "keyboard.configure":
+                ok = true
+                value = ["published": false, "preview": true]
+            case "keyboard.status":
+                ok = true
+                value = ["available": true, "published": false, "isThisApp": false, "name": "", "turnedOn": false,
+                         "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard"]
+            case "keyboard.remove":
+                ok = true
+                value = ["removed": false]
+            case "notifications.pendingActions":
+                ok = true
+                value = ["actions": [Any]()]
+            case "linkedApps.list":
+                ok = true
+                value = ["apps": HTMLAppLinkStore.previewScopes.map { entry in
+                    ["appID": entry.key, "name": HTMLAppLinkStore.previewNames[entry.key] ?? "",
+                     "canWrite": entry.value.contains(.write)] as [String: Any]
+                }]
+            case "linkedApps.read":
+                ok = true
+                value = ["value": NSNull()]
+            case "linkedApps.all":
+                ok = true
+                value = ["values": [String: String]()]
+            case "linkedApps.write", "linkedApps.remove":
+                ok = true
+                value = ["saved": true, "simulated": true]
+            case "linkedApps.db":
+                ok = true
+                value = ["items": [Any](), "count": 0]
             default:
                 ok = false
                 value = ["code": "qa_unavailable", "message": "This native action needs actual device capability or permission and is unavailable in offline QA."]
