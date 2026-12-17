@@ -260,7 +260,7 @@ private struct HTMLAppNativeControlsForm: View {
         func body(content: Content) -> some View {
             let shape = RoundedRectangle(cornerRadius: 18)
             if #available(iOS 26.0, *) {
-                content.glassEffect(.regular, in: shape)
+                content.glassEffect(.regular.interactive(), in: shape)
             } else {
                 content.background(Color(uiColor: .secondarySystemGroupedBackground), in: shape)
             }

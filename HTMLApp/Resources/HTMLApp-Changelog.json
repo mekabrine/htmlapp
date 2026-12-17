@@ -1,5 +1,29 @@
 [
   {
+    "version": "1.10.1",
+    "summary": "A cleaner, glow-free design, stretchy glass everywhere, and Nearby Transfer previews of every app before you accept.",
+    "changes": [
+      {
+        "title": "A cleaner look",
+        "description": "The build screen, tutorial, Library and Settings drop the glows and gradients for a calmer, simpler design.",
+        "symbol": "paintbrush",
+        "tint": "gray"
+      },
+      {
+        "title": "Stretchy glass",
+        "description": "Glass controls and cards now squish and stretch when you touch them, including glass inside your apps.",
+        "symbol": "hand.tap",
+        "tint": "blue"
+      },
+      {
+        "title": "See apps before you accept",
+        "description": "Nearby Transfer always sends a picture of the app's home screen, so you know what you're getting before you accept.",
+        "symbol": "photo",
+        "tint": "cyan"
+      }
+    ]
+  },
+  {
     "version": "1.10.0",
     "summary": "iOS 15–27 support with Liquid Glass, skippable Forge steps, autosaving voice edits, nearby app updates, richer Live Activities, a new Forge Dynamic Island, and a redesigned Library, Settings and tutorial.",
     "changes": [

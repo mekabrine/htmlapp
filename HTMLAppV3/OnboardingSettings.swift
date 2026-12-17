@@ -31,26 +31,27 @@ struct OnboardingView: View {
                 .transition(pageTransition)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
+                    VStack(alignment: .leading, spacing: 20) {
                         OnboardingHero(page: pages[page])
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 18)
+                            .padding(.top, 28)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(pages[page].eyebrow.uppercased())
-                                .kerning(0.8)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(pages[page].tint)
+                            Text(pages[page].eyebrow)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
                             Text(pages[page].title)
-                                .font(.largeTitle.bold())
+                                .font(.title.bold())
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(pages[page].detail)
-                                .font(.title3)
+                                .font(.body)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .htmlAppear(delay: 0.05)
-                        lesson(for: pages[page])
-                            .htmlAppear(delay: 0.12)
+                        VStack(alignment: .leading, spacing: 22) {
+                            lesson(for: pages[page])
+                        }
+                        .padding(.top, 6)
+                        .htmlAppear(delay: 0.12)
                     }
                     .frame(maxWidth: 600)
                     .frame(maxWidth: .infinity)
@@ -62,7 +63,7 @@ struct OnboardingView: View {
                 .safeAreaInset(edge: .bottom) { footer }
             }
         }
-        .background(OnboardingBackdrop(tint: pages[page].tint).ignoresSafeArea())
+        .background(Color(uiColor: .systemBackground).ignoresSafeArea())
         .animation(HTMLAppMotion.preferred, value: page)
         .sheet(isPresented: $showForgePractice) {
             AIGenerationView(demoMode: true)
@@ -105,7 +106,7 @@ struct OnboardingView: View {
             HStack(spacing: 6) {
                 ForEach(pages.indices, id: \.self) { index in
                     Capsule()
-                        .fill(index == page ? pages[page].tint : Color.secondary.opacity(0.25))
+                        .fill(index == page ? Color.primary : Color.secondary.opacity(0.25))
                         .frame(width: index == page ? 22 : 7, height: 7)
                 }
             }
@@ -140,7 +141,7 @@ struct OnboardingView: View {
         }
         .htmlGlassButtonStyle(prominent: true)
         .controlSize(.large)
-        .tint(pages[page].tint)
+        .frame(maxWidth: 600)
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
     }
@@ -207,7 +208,6 @@ struct OnboardingView: View {
                         .padding(.vertical, 6)
                 }
                 .htmlGlassButtonStyle(prominent: true)
-                .tint(.indigo)
                 Button { showAISetup = true } label: {
                     Label("Connect an AI Provider", systemImage: "key.horizontal.fill")
                         .frame(maxWidth: .infinity)
@@ -233,8 +233,7 @@ struct OnboardingView: View {
                     .font(.system(size: 33))
                     .foregroundStyle(.white)
                     .frame(width: 60, height: 60)
-                    .background(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                    .background(Color.indigo, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Example App").font(.headline)
                     Text("Press and hold").font(.caption).foregroundStyle(.secondary)
@@ -259,7 +258,7 @@ struct OnboardingView: View {
                 }
                 .font(.subheadline)
                 .padding(16)
-                .htmlGlassCard(cornerRadius: 16, tint: .accentColor)
+                .htmlGlassCard(cornerRadius: 16)
                 .transition(.htmlRise)
             } else {
                 Button("Show Example Menu") {
@@ -412,47 +411,14 @@ private enum OnboardingPage: Int, CaseIterable {
 
 private struct OnboardingHero: View {
     let page: OnboardingPage
-    @State private var float = false
 
     var body: some View {
-        ZStack {
-            Circle()
-                .fill(page.tint.opacity(0.18))
-                .frame(width: 170, height: 170)
-                .blur(radius: 24)
-                .scaleEffect(float ? 1.08 : 0.94)
-            Image(systemName: page.symbol)
-                .font(.system(size: 54, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 116, height: 116)
-                .background(
-                    LinearGradient(colors: [page.tint, page.tint.opacity(0.65), .purple.opacity(0.8)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: 32, style: .continuous)
-                )
-                .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous)
-                    .stroke(Color.white.opacity(0.35), lineWidth: 1))
-                .shadow(color: page.tint.opacity(0.35), radius: 18, y: 10)
-                .offset(y: float ? -5 : 5)
-                .rotationEffect(.degrees(float ? 2 : -2))
-        }
-        .frame(height: 170)
-        .onAppear {
-            guard !HTMLAppMotion.reduceMotion else { return }
-            withAnimation(HTMLAppMotion.ambient) { float = true }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-private struct OnboardingBackdrop: View {
-    let tint: Color
-    var body: some View {
-        ZStack {
-            Color(uiColor: .systemGroupedBackground)
-            LinearGradient(colors: [tint.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
-        }
-        .animation(HTMLAppMotion.fluid, value: tint)
+        Image(systemName: page.symbol)
+            .font(.system(size: 34, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: 72, height: 72)
+            .background(page.tint, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
@@ -464,14 +430,14 @@ private struct OnboardingStep: View {
     let tint: Color
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
+        HStack(alignment: .top, spacing: 16) {
             Image(systemName: symbol)
-                .font(.title3.weight(.semibold))
+                .font(.title2)
                 .foregroundStyle(tint)
-                .frame(width: 46, height: 46)
-                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(number). \(title)").font(.headline)
+                .frame(width: 34, alignment: .center)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
                 Text(text)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -479,8 +445,8 @@ private struct OnboardingStep: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(15)
-        .htmlGlassCard(cornerRadius: 19)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(number). \(title). \(text)")
     }
 }
 
@@ -490,12 +456,12 @@ private struct OnboardingTip: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(.tint)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+            Image(systemName: symbol).foregroundStyle(.secondary)
+            Text(text).font(.subheadline).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
@@ -517,11 +483,11 @@ private struct ForgePipelineDemo: View {
             ForEach(stages.indices, id: \.self) { index in
                 HStack(spacing: 12) {
                     ZStack {
-                        Circle().fill(index < active ? Color.green : index == active ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.12))
+                        Circle().fill(index == active ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.08))
                             .frame(width: 30, height: 30)
                         Image(systemName: index < active ? "checkmark" : stages[index].1)
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(index < active ? Color.white : index == active ? Color.accentColor : Color.secondary)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(index == active ? Color.accentColor : Color.secondary)
                     }
                     Text(stages[index].0)
                         .font(.subheadline.weight(index == active ? .semibold : .regular))
@@ -806,10 +772,7 @@ struct SettingsRow: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 29, height: 29)
-                .background(
-                    LinearGradient(colors: [tint, tint.opacity(0.78)], startPoint: .top, endPoint: .bottom),
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-                )
+                .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             Text(title)
                 .foregroundStyle(.primary)
             if let detail {
@@ -824,23 +787,16 @@ struct SettingsRow: View {
 private struct SettingsHeroCard: View {
     let appCount: Int
     let folderCount: Int
-    @State private var shimmer = false
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             Image(systemName: "app.badge.checkmark.fill")
-                .font(.system(size: 30, weight: .semibold))
+                .font(.system(size: 26, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 62, height: 62)
-                .background(
-                    LinearGradient(colors: [.indigo, .purple, .pink.opacity(0.8)],
-                                   startPoint: shimmer ? .topLeading : .bottomLeading,
-                                   endPoint: shimmer ? .bottomTrailing : .topTrailing),
-                    in: RoundedRectangle(cornerRadius: 17, style: .continuous)
-                )
-                .shadow(color: .purple.opacity(0.3), radius: 10, y: 5)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("HTMLApp").font(.title3.bold())
+                .frame(width: 54, height: 54)
+                .background(Color.indigo, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("HTMLApp").font(.headline)
                 Text("\(appCount) app\(appCount == 1 ? "" : "s") · \(folderCount) folder\(folderCount == 1 ? "" : "s")")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -848,13 +804,9 @@ private struct SettingsHeroCard: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(18)
-        .htmlGlassCard(cornerRadius: 24)
+        .padding(16)
+        .htmlGlassCard(cornerRadius: 22)
         .padding(.vertical, 4)
-        .onAppear {
-            guard !HTMLAppMotion.reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) { shimmer = true }
-        }
     }
 }
 

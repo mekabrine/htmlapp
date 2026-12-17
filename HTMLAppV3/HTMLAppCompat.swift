@@ -361,8 +361,10 @@ enum HTMLAppGlass {
 
 extension View {
     /// Liquid Glass in `shape` on iOS 26+, a translucent material on iOS 15–25.
+    /// Glass is interactive by default, so it stretches and squishes under a
+    /// touch like system glass does.
     @ViewBuilder
-    func htmlGlass<S: Shape>(in shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+    func htmlGlass<S: Shape>(in shape: S, interactive: Bool = true, tint: Color? = nil) -> some View {
         if #available(iOS 26.0, *) {
             glassEffect(glassStyle(interactive: interactive, tint: tint), in: shape)
         } else {
@@ -370,30 +372,31 @@ extension View {
                 ZStack {
                     shape.fill(.ultraThinMaterial)
                     if let tint { shape.fill(tint.opacity(0.18)) }
-                    shape.strokeBorderCompat(Color.white.opacity(0.18), lineWidth: 0.6)
+                    shape.strokeBorderCompat(Color.primary.opacity(0.08), lineWidth: 0.5)
                 }
             }
         }
     }
 
     /// Capsule glass, the most common control shape.
-    func htmlGlassCapsule(interactive: Bool = false, tint: Color? = nil) -> some View {
+    func htmlGlassCapsule(interactive: Bool = true, tint: Color? = nil) -> some View {
         htmlGlass(in: Capsule(), interactive: interactive, tint: tint)
     }
 
     /// Rounded-rectangle glass card.
-    func htmlGlassCard(cornerRadius: CGFloat = 22, interactive: Bool = false, tint: Color? = nil) -> some View {
+    func htmlGlassCard(cornerRadius: CGFloat = 22, interactive: Bool = true, tint: Color? = nil) -> some View {
         htmlGlass(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous),
                   interactive: interactive, tint: tint)
     }
 
-    /// `.buttonStyle(.glass)` on iOS 26+, `.bordered` earlier.
+    /// `.buttonStyle(.glass)` on iOS 26+; earlier, a material capsule with the
+    /// same stretchy press.
     @ViewBuilder
     func htmlGlassButtonStyle(prominent: Bool = false) -> some View {
         if #available(iOS 26.0, *) {
             if prominent { buttonStyle(.glassProminent) } else { buttonStyle(.glass) }
         } else {
-            if prominent { buttonStyle(.borderedProminent) } else { buttonStyle(.bordered) }
+            buttonStyle(HTMLStretchyGlassButtonStyle(prominent: prominent))
         }
     }
 
@@ -403,6 +406,47 @@ extension View {
         if let tint { glass = glass.tint(tint.opacity(0.35)) }
         if interactive { glass = glass.interactive() }
         return glass
+    }
+}
+
+/// Pre-iOS 26 stand-in for the glass button styles: a translucent (or tinted)
+/// capsule that squashes and stretches on press, like Liquid Glass.
+struct HTMLStretchyGlassButtonStyle: ButtonStyle {
+    var prominent: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.controlSize) private var controlSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = configuration.isPressed && !HTMLAppMotion.reduceMotion
+        let destructive = configuration.role == .destructive
+        return configuration.label
+            .foregroundColor(prominent ? .white : (destructive ? .red : nil))
+            .padding(.horizontal, padding.width)
+            .padding(.vertical, padding.height)
+            .background {
+                if prominent {
+                    Capsule().fill(destructive ? AnyShapeStyle(Color.red) : AnyShapeStyle(.tint))
+                } else {
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().stroke(Color.primary.opacity(0.08), lineWidth: 0.5)
+                    }
+                }
+            }
+            .contentShape(Capsule())
+            .brightness(configuration.isPressed ? (prominent ? -0.06 : 0.04) : 0)
+            .scaleEffect(x: pressed ? 1.05 : 1, y: pressed ? 0.94 : 1)
+            .opacity(isEnabled ? 1 : 0.45)
+            .animation(HTMLAppMotion.stretch, value: configuration.isPressed)
+    }
+
+    private var padding: CGSize {
+        switch controlSize {
+        case .mini: return CGSize(width: 8, height: 4)
+        case .small: return CGSize(width: 11, height: 6)
+        case .large: return CGSize(width: 20, height: 13)
+        default: return CGSize(width: 15, height: 8)
+        }
     }
 }
 
@@ -442,8 +486,10 @@ enum HTMLAppMotion {
     static let bouncy = Animation.spring(response: 0.38, dampingFraction: 0.72, blendDuration: 0.1)
     /// Fast, for small state changes such as counters and badges.
     static let snappy = Animation.spring(response: 0.26, dampingFraction: 0.9, blendDuration: 0.05)
-    /// Slow ambient motion for backgrounds and progress glows.
+    /// Slow ambient motion for subtle looping illustrations.
     static let ambient = Animation.easeInOut(duration: 2.4).repeatForever(autoreverses: true)
+    /// Elastic press response for glass: overshoots a little, then settles.
+    static let stretch = Animation.spring(response: 0.28, dampingFraction: 0.55, blendDuration: 0.05)
 
     static var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
@@ -495,7 +541,7 @@ struct HTMLPressableButtonStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed && !HTMLAppMotion.reduceMotion ? scale : 1)
             .brightness(configuration.isPressed ? -0.03 : 0)
-            .animation(HTMLAppMotion.snappy, value: configuration.isPressed)
+            .animation(HTMLAppMotion.stretch, value: configuration.isPressed)
     }
 }
 

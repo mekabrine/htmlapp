@@ -40,7 +40,7 @@ enum ForgeAttachmentTarget: String, Identifiable, CaseIterable {
 
 struct ForgeContextSurface: ViewModifier {
     let cornerRadius: CGFloat
-    var interactive = false
+    var interactive = true
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius)

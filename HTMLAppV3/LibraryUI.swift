@@ -1255,44 +1255,33 @@ struct PagedLibraryGrid: View {
 
 struct EmptyLibraryView: View {
     let add: () -> Void
-    @State private var float = false
 
     var body: some View {
-        VStack(spacing: 22) {
-            Image(systemName: "sparkles.rectangle.stack.fill")
-                .font(.system(size: 50, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 112, height: 112)
-                .background(LinearGradient(colors: [.indigo, .purple, .pink.opacity(0.85)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: 30, style: .continuous))
-                .shadow(color: .purple.opacity(0.3), radius: 18, y: 10)
-                .offset(y: float ? -6 : 4)
+        VStack(spacing: 20) {
+            Image(systemName: "square.stack.3d.up")
+                .font(.system(size: 44, weight: .regular))
+                .foregroundStyle(.secondary)
                 .htmlAppear()
-            VStack(spacing: 10) {
-                Text("Create your first app").font(.title2.bold()).multilineTextAlignment(.center)
-                Text("Describe an idea and Forge builds it, or import HTML, save a website, or receive an app from a friend nearby.")
-                    .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            VStack(spacing: 8) {
+                Text("No apps yet").font(.title2.bold()).multilineTextAlignment(.center)
+                Text("Describe an idea and Forge builds it. You can also import HTML, save a website, or receive an app from someone nearby.")
+                    .font(.subheadline)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
             }
             .padding(.horizontal, 24)
-            .htmlAppear(delay: 0.08)
+            .htmlAppear(delay: 0.06)
             Button(action: add) {
-                Label("Create Your First App", systemImage: "plus")
+                Label("Create an App", systemImage: "plus")
                     .font(.headline)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 4)
             }
             .htmlGlassButtonStyle(prominent: true)
             .controlSize(.large)
-            .htmlAppear(delay: 0.16)
+            .htmlAppear(delay: 0.12)
         }
-        .frame(maxWidth: 520)
+        .frame(maxWidth: 460)
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear {
-            guard !HTMLAppMotion.reduceMotion else { return }
-            withAnimation(HTMLAppMotion.ambient) { float = true }
-        }
     }
 }
 

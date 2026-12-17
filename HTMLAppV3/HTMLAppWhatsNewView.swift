@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.10.0"
-    static let compiledBuild = "145"
+    static let compiledVersion = "1.10.1"
+    static let compiledBuild = "146"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,36 +33,15 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "ios15-liquid-glass", title: "Runs on iOS 15 and up",
-                  description: "HTMLApp now works on iOS 15 through iOS 27, with Liquid Glass controls on iOS 26 and later.",
-                  symbol: "iphone.gen3", tint: .blue),
-            Entry(id: "forge-skip-steps", title: "Skip slow steps",
-                  description: "While Forge builds, tap Skip on web research, API checks, the UI redesign, icon, artwork or app checks to keep going on a slow connection.",
-                  symbol: "forward.fill", tint: .orange),
-            Entry(id: "forge-picks-style", title: "Forge picks the look",
-                  description: "Forge now designs a strong visual style on its own, so you go straight from your idea to your app.",
-                  symbol: "wand.and.stars", tint: .purple),
-            Entry(id: "voice-edits-autosave", title: "Voice edits save themselves",
-                  description: "Edits you speak to a running app save automatically, with Undo. Edit with AI still lets you preview before saving.",
-                  symbol: "mic.fill", tint: .pink),
-            Entry(id: "nearby-updates", title: "Nearby Transfer can update apps",
-                  description: "Sending an app to someone who already has it offers to update their copy and keep their data. Transfers now show live progress.",
-                  symbol: "dot.radiowaves.left.and.right", tint: .cyan),
-            Entry(id: "rich-live-activities", title: "Richer widgets and Live Activities",
-                  description: "Forge can design order-tracker style Live Activities and widgets with logos, steppers, delivery tracks, badges and alerts.",
-                  symbol: "rectangle.3.group.fill", tint: .green),
-            Entry(id: "forge-dynamic-island", title: "New Forge Dynamic Island",
-                  description: "See Forge's current stage, a step tracker, elapsed time and progress in the Dynamic Island and on the Lock Screen.",
-                  symbol: "sparkles", tint: .indigo),
-            Entry(id: "library-polish", title: "Smoother Library",
-                  description: "The grid adapts to any screen and rotation without cutting off apps, and new, received or updated apps jump to the top of Recently Used.",
-                  symbol: "square.grid.2x2.fill", tint: .blue),
-            Entry(id: "settings-onboarding", title: "New Settings and tutorial",
-                  description: "Settings are grouped by what you do, and the tutorial now teaches everything HTMLApp can do.",
-                  symbol: "gearshape.fill", tint: .gray),
-            Entry(id: "raw-export-icon", title: "Smaller code exports",
-                  description: "Export Raw Code can leave out the embedded icon to make the file smaller.",
-                  symbol: "doc.text", tint: .teal)
+            Entry(id: "cleaner-design", title: "A cleaner look",
+                  description: "The build screen, tutorial, Library and Settings drop the glows and gradients for a calmer, simpler design.",
+                  symbol: "paintbrush", tint: .gray),
+            Entry(id: "stretchy-glass", title: "Stretchy glass",
+                  description: "Glass controls and cards now squish and stretch when you touch them, including glass inside your apps.",
+                  symbol: "hand.tap", tint: .blue),
+            Entry(id: "nearby-preview", title: "See apps before you accept",
+                  description: "Nearby Transfer always sends a picture of the app's home screen, so you know what you're getting before you accept.",
+                  symbol: "photo", tint: .cyan)
         ]
     }
 }
@@ -80,14 +59,10 @@ struct HTMLAppWhatsNewView: View {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 10) {
                         Image(systemName: "sparkles")
-                            .font(.system(size: 42, weight: .medium))
+                            .font(.system(size: 36, weight: .medium))
                             .foregroundStyle(.white)
-                            .frame(width: 86, height: 86)
-                            .background(
-                                LinearGradient(colors: [.indigo, .purple, .pink],
-                                               startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: RoundedRectangle(cornerRadius: 25)
-                            )
+                            .frame(width: 76, height: 76)
+                            .background(Color.indigo, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                             .padding(.bottom, 8)
 
                         Text("What’s new in \(version)")
@@ -132,11 +107,11 @@ struct HTMLAppWhatsNewView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
                 }
-                .buttonStyle(.borderedProminent)
+                .htmlGlassButtonStyle(prominent: true)
                 .controlSize(.large)
+                .frame(maxWidth: 620)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)
-                .background(.regularMaterial)
             }
             .navigationBarTitleDisplayMode(.inline)
         }

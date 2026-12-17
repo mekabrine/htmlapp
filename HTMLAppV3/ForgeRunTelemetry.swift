@@ -234,7 +234,7 @@ final class ForgeWorkTracker: ObservableObject {
 }
 
 /// One ring per entire app lifetime, with each arc proportional to elapsed
-/// measured time. Stroke width communicates UTF-8 output size (not exact tokens).
+/// measured time. Arcs share one stroke width and are separated by small gaps.
 struct ForgeWorkRing: View {
     let runs: [ForgeWorkRun]
     let active: Bool
@@ -248,24 +248,25 @@ struct ForgeWorkRing: View {
             let total = max(0.1, times.reduce(0, +))
             VStack(spacing: 7) {
                 ZStack {
-                    Circle().stroke(Color.secondary.opacity(0.12), lineWidth: 8)
+                    Circle().stroke(Color.primary.opacity(0.06), lineWidth: 8)
+                        .padding(14)
                     Canvas { canvas, size in
-                        let inset: CGFloat = 20
+                        let inset: CGFloat = 18
                         let center = CGPoint(x: size.width / 2, y: size.height / 2)
                         let radius = max(10, min(size.width, size.height) / 2 - inset)
                         var cursor = -Double.pi / 2
                         for (index, slice) in slices.enumerated() {
                             let proportion = times[index] / total
                             let end = cursor + 2 * Double.pi * proportion
-                            let thickness = CGFloat(min(21, max(6, 6 + log2(Double(slice.sourceBytes) / 500 + 1) * 2.7)))
+                            let gap = slices.count > 1 ? min(0.035, (end - cursor) * 0.3) : 0
                             var arc = Path()
                             arc.addArc(center: center, radius: radius,
-                                       startAngle: .radians(cursor), endAngle: .radians(end),
+                                       startAngle: .radians(cursor + gap / 2), endAngle: .radians(end - gap / 2),
                                        clockwise: false)
                             let fromCurrent = runs.last?.endedAt == nil &&
                                 runs.last?.slices.contains(where: { $0.id == slice.id }) == true
-                            canvas.stroke(arc, with: .color(slice.stage.color.opacity(fromCurrent ? 0.66 : 0.98)),
-                                          style: StrokeStyle(lineWidth: thickness, lineCap: .butt))
+                            canvas.stroke(arc, with: .color(slice.stage.color.opacity(fromCurrent ? 0.6 : 0.85)),
+                                          style: StrokeStyle(lineWidth: 8, lineCap: .butt))
                             cursor = end
                         }
                     }
@@ -281,7 +282,7 @@ struct ForgeWorkRing: View {
                 }
                 .frame(width: 166, height: 166)
                 .accessibilityLabel("AI task timeline, \(formatTime(total)) across \(runs.count) runs")
-                Text("Arc length = time · thickness = text size")
+                Text("Each arc is one step, sized by how long it took")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

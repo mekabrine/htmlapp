@@ -1421,9 +1421,8 @@ struct AIGenerationView: View {
                     }
                     .padding(14)
                     .frame(maxWidth: min(500, geometry.size.width - 24))
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22))
-                    .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(.white.opacity(0.13)))
-                    .shadow(color: .black.opacity(0.17), radius: 18, y: 7)
+                    .htmlGlassCard(cornerRadius: 22)
+                    .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
                     .padding(.bottom, 12)
                 }
             }
@@ -2035,10 +2034,8 @@ struct AIGenerationView: View {
         .padding(.horizontal, 24)
         .padding(.vertical, 23)
         .frame(maxWidth: 470)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 26))
-        .overlay(RoundedRectangle(cornerRadius: 26)
-            .strokeBorder(.primary.opacity(0.09), lineWidth: 1))
-        .shadow(color: .black.opacity(0.16), radius: 22, y: 10)
+        .htmlGlassCard(cornerRadius: 26)
+        .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .allowsHitTesting(false)

@@ -510,27 +510,34 @@ private struct NearbyOfferPopup: View {
 
     private var card: some View {
         VStack(spacing: 16) {
-            ZStack(alignment: .bottomTrailing) {
-                if let image = offer.preview {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(maxWidth: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                        .accessibilityLabel("Preview of \(offer.names[0])")
-                } else {
-                    Image(systemName: "app.dashed")
-                        .font(.system(size: 54))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 120, height: 120)
+            ZStack(alignment: .topTrailing) {
+                Group {
+                    if let image = offer.preview {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFill()
+                            .accessibilityLabel("Preview of \(offer.title)")
+                    } else {
+                        // Senders older than 1.10 may not include a picture.
+                        Image(systemName: "app.dashed")
+                            .font(.system(size: 44, weight: .light))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color.secondary.opacity(0.08))
+                    }
                 }
+                .frame(maxWidth: 260)
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color.primary.opacity(0.08), lineWidth: 1))
                 if !existingNames.isEmpty {
-                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
-                        .font(.system(size: 34))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(.white, Color.accentColor)
-                        .offset(x: 10, y: 10)
+                    Label("Update", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .htmlGlassCapsule()
+                        .padding(10)
                         .accessibilityHidden(true)
                 }
             }
@@ -559,7 +566,8 @@ private struct NearbyOfferPopup: View {
                     .multilineTextAlignment(.leading)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(.secondary)
+                    .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             VStack(spacing: 10) {
                 if !existingNames.isEmpty {
@@ -685,7 +693,7 @@ private struct NearbyRadar: View {
         ZStack {
             ForEach(0..<3, id: \.self) { ring in
                 Circle()
-                    .stroke(Color.accentColor.opacity(0.35), lineWidth: 1.5)
+                    .stroke(Color.accentColor.opacity(0.25), lineWidth: 1)
                     .scaleEffect(expand ? 1 : 0.2)
                     .opacity(expand ? 0 : 0.9)
                     .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(ring) * 0.8),
@@ -696,7 +704,6 @@ private struct NearbyRadar: View {
                 .foregroundStyle(.white)
                 .frame(width: 58, height: 58)
                 .background(Circle().fill(Color.accentColor))
-                .shadow(color: Color.accentColor.opacity(0.4), radius: 10, y: 4)
         }
         .frame(width: 150, height: 150)
         .onAppear {
@@ -719,6 +726,8 @@ struct NearbyAppTransferView: View {
     @State private var deviceName = ""
     @State private var previewApps: [SavedHTMLApp] = []
     @State private var sentAppIDs = Set<String>()
+    @State private var sentPreview: UIImage?
+    @State private var previewTask: Task<Void, Never>?
 
     private var sending: Bool { !appIDs.isEmpty }
 
@@ -793,6 +802,7 @@ struct NearbyAppTransferView: View {
         .onChange(of: scenePhase) { phase in
             guard sending else { return }
             if phase == .background {
+                previewTask?.cancel()
                 chosenDevice = nil
                 transfer.endSending()
             } else if phase == .active {
@@ -800,6 +810,8 @@ struct NearbyAppTransferView: View {
             }
         }
         .onDisappear {
+            previewTask?.cancel()
+            previewTask = nil
             transfer.receiverScreenVisible = false
             if sending { transfer.endSending() }
         }
@@ -863,8 +875,7 @@ struct NearbyAppTransferView: View {
                             .rotationEffect(.degrees(Double(device.turn) * 90))
                             .animation(reduceMotion ? nil : HTMLAppMotion.bouncy, value: device.turn)
                             .frame(width: 44, height: 44)
-                            .background(LinearGradient(colors: [.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .background(Color.blue, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityLabel(device.isTablet ? "iPad" : "iPhone")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(device.name).foregroundStyle(.primary)
@@ -887,23 +898,35 @@ struct NearbyAppTransferView: View {
             Text("The other device sees a preview and chooses to receive it — or to update its copy if it already has this app.")
         }
 
-        if let device = chosenDevice, let app = previewApps.first {
-            Section("Preparing preview") {
-                NearbyAppPreview(html: HTMLAppRuntimeBackend.sharedHTML(app.html, localID: app.id)) { data in
-                    guard chosenDevice?.id == device.id else { return }
-                    chosenDevice = nil
-                    transfer.invite(device, names: previewApps.map(\.name),
-                                    lineageIDs: previewApps.map(\.lineageID), preview: data)
+        if let device = chosenDevice {
+            Section {
+                HStack(spacing: 14) {
+                    ProgressView()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rendering a preview").font(.subheadline.weight(.semibold))
+                        Text("\(device.name) will see it before accepting.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .id(device.id)
-                .frame(width: 220, height: 220)
-                .frame(maxWidth: .infinity)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-                ProgressView("Preparing offer for \(device.name)…")
+                .padding(.vertical, 4)
             }
+            .transition(.htmlRise)
         } else if transfer.transferActive {
             Section {
+                if let sentPreview {
+                    HStack(spacing: 14) {
+                        Image(uiImage: sentPreview)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 64, height: 64)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.primary.opacity(0.08), lineWidth: 1))
+                            .accessibilityLabel("Preview sent with the offer")
+                        Text("The other device sees this preview before it accepts.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 if let progress = transfer.transferProgress {
                     NearbyProgressPill(title: "Sending", progress: progress)
                         .frame(maxWidth: .infinity)
@@ -925,7 +948,19 @@ struct NearbyAppTransferView: View {
         }
         UISelectionFeedbackGenerator().selectionChanged()
         previewApps = apps
-        chosenDevice = device
+        sentPreview = nil
+        withAnimation(HTMLAppMotion.fluid) { chosenDevice = device }
+        // Always render the apps' home screens and send that picture with
+        // the offer, so the receiver knows what they're accepting.
+        previewTask?.cancel()
+        previewTask = Task { @MainActor in
+            let data = await NearbyPreviewImage.make(for: apps)
+            guard !Task.isCancelled, chosenDevice?.id == device.id else { return }
+            sentPreview = UIImage(data: data)
+            withAnimation(HTMLAppMotion.fluid) { chosenDevice = nil }
+            transfer.invite(device, names: apps.map(\.name),
+                            lineageIDs: apps.map(\.lineageID), preview: data)
+        }
     }
 
     private func sendSelectedApps() {
