@@ -536,9 +536,9 @@ private struct NearbyOfferPopup: View {
             }
             VStack(spacing: 6) {
                 Text(offer.sender.uppercased())
+                    .kerning(0.6)
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
-                    .kerning(0.6)
                 Text(headline)
                     .font(.title3.bold())
                     .multilineTextAlignment(.center)

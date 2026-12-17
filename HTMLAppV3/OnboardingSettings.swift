@@ -37,9 +37,9 @@ struct OnboardingView: View {
                             .padding(.top, 18)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(pages[page].eyebrow.uppercased())
+                                .kerning(0.8)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(pages[page].tint)
-                                .kerning(0.8)
                             Text(pages[page].title)
                                 .font(.largeTitle.bold())
                                 .fixedSize(horizontal: false, vertical: true)

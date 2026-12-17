@@ -581,12 +581,20 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
                 reject(id, code: "database_error", message: "Document database operation failed or exceeded its quota.")
             }
         case "spotlight.enable":
+            guard #available(iOS 16.0, *) else {
+                reject(id, code: "unsupported_os", message: "Spotlight indexing requires iOS 16 or later.")
+                return
+            }
             withPermission(.spotlight, id: id) { [weak self] in
                 guard let self else { return }
                 UserDefaults.standard.set(true, forKey: "htmlapp.spotlight.enabled." + self.appID)
                 self.resolve(id, value: ["enabled": true])
             }
         case "spotlight.index", "spotlight.remove", "spotlight.clear":
+            guard #available(iOS 16.0, *) else {
+                reject(id, code: "unsupported_os", message: "Spotlight indexing requires iOS 16 or later.")
+                return
+            }
             guard appID != "PREVIEW",
                   HTMLPermissionStore.choice(for: .spotlight, appID: appID) == .allow,
                   UserDefaults.standard.bool(forKey: "htmlapp.spotlight.enabled." + appID) else {
