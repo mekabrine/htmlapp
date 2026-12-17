@@ -402,6 +402,13 @@ struct SavedHTMLApp: Identifiable, Codable, Hashable, Sendable {
     var folderID: String?   // One primary placement. Additional placements are lightweight LibraryAppLink references.
     var websiteSourceURL: String?
     var websiteFingerprint: String?
+    /// Cross-device identity. Copies received from another device keep the
+    /// sender's lineage so a later transfer can update them instead of
+    /// installing a duplicate. Nil for apps that originated here.
+    var originID: String? = nil
+
+    /// The stable identity shared with other devices.
+    var lineageID: String { originID ?? id }
 }
 
 struct LibraryFolder: Identifiable, Codable, Hashable, Sendable {
@@ -614,7 +621,7 @@ final class AppStore: ObservableObject {
             id: runtimeID ?? makeID(), name: name,
             summary: summary.trimmingCharacters(in: .whitespacesAndNewlines),
             html: html, favicon: icon,
-            createdAt: now, updatedAt: now, lastOpenedAt: nil,
+            createdAt: now, updatedAt: now, lastOpenedAt: now,
             isFavorite: false, folderName: nil, folderID: destination,
             websiteSourceURL: nil, websiteFingerprint: nil
         )
@@ -704,12 +711,13 @@ final class AppStore: ObservableObject {
             favicon: icon,
             createdAt: incoming.createdAt,
             updatedAt: max(incoming.updatedAt, now),
-            lastOpenedAt: nil,
+            lastOpenedAt: now,
             isFavorite: incoming.isFavorite,
             folderName: nil,
             folderID: destination,
             websiteSourceURL: nil,
-            websiteFingerprint: nil
+            websiteFingerprint: nil,
+            originID: incoming.lineageID
         )
         pendingInsertionFolderID = nil
         apps.insert(app, at: 0)
@@ -759,7 +767,7 @@ final class AppStore: ObservableObject {
             favicon: icon,
             createdAt: now,
             updatedAt: now,
-            lastOpenedAt: nil,
+            lastOpenedAt: now,
             isFavorite: false,
             folderName: nil,
             folderID: destination,
@@ -898,6 +906,7 @@ final class AppStore: ObservableObject {
         apps[index].html = html
         apps[index].favicon = icon
         apps[index].updatedAt = Date()
+        apps[index].lastOpenedAt = Date()
         guard save() else { apps[index] = previous; return false }
         HTMLAppRuntimeStateStore.remove(appID: app.id)
         let updated = apps[index]
@@ -918,6 +927,7 @@ final class AppStore: ObservableObject {
         apps[index].websiteFingerprint = snapshot.fingerprint
         apps[index].favicon = await HTMLAppIconTools.savedIcon(html: snapshot.html, name: name)
         apps[index].updatedAt = Date()
+        apps[index].lastOpenedAt = Date()
         save()
         notice = "Website source updated."
     }
@@ -934,6 +944,7 @@ final class AppStore: ObservableObject {
         guard let index = apps.firstIndex(where: { $0.id == app.id }) else { return }
         apps[index].favicon = data
         apps[index].updatedAt = Date()
+        apps[index].lastOpenedAt = Date()
         save()
         notice = "Updated icon for \(apps[index].name)."
     }
@@ -1274,18 +1285,27 @@ final class AppStore: ObservableObject {
         HTMLSensorPermissionPolicy.reset(appID: app.id)
         HTMLAppPortableDataStore.clear(appID: app.id)
         HTMLAppWidgetStore.remove(appID: app.id)
+        HTMLAppWidgetImageStore.removeAll(appID: app.id)
         try? HTMLAppSystemControlStore.remove(appID: app.id)
         HTMLAppBackgroundJobStore.remove(appID: app.id)
         HTMLAppBackgroundCoordinator.shared.schedule()
     }
 
-    func exportHTML(_ app: SavedHTMLApp) {
+    /// Byte sizes of the raw export with and without its embedded icon.
+    func rawExportSizes(_ app: SavedHTMLApp) -> (withIcon: Int, withoutIcon: Int) {
+        let shared = HTMLAppRuntimeBackend.sharedHTML(app.html, localID: app.id)
+        return (shared.utf8.count, ForgeEditIconContext(shared).html.utf8.count)
+    }
+
+    func exportHTML(_ app: SavedHTMLApp, includeIcon: Bool = true) {
         let safeName = HTMLFileName.safe(app.name)
         let fileName = safeName.lowercased().hasSuffix(".html") ? safeName : safeName + ".html"
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent(fileName)
         do {
-            try Data(HTMLAppRuntimeBackend.sharedHTML(app.html, localID: app.id).utf8).write(to: url, options: .atomic)
+            let shared = HTMLAppRuntimeBackend.sharedHTML(app.html, localID: app.id)
+            let source = includeIcon ? shared : ForgeEditIconContext(shared).html
+            try Data(source.utf8).write(to: url, options: .atomic)
             SharePresenter.present(items: [url]) { destination, completed in
                 if completed { ForgeConversationLog.append(app.id, kind: "share", text: "User completed HTML export to \(destination?.rawValue ?? "an unspecified destination"). This is an observed share, not proof of approval.") }
             }
@@ -1300,6 +1320,7 @@ final class AppStore: ObservableObject {
             clean.html = HTMLAppRuntimeBackend.sharedHTML(original.html, localID: original.id)
             clean.lastOpenedAt = nil
             clean.isFavorite = nil
+            clean.originID = original.lineageID
             return clean
         }
         guard !selected.isEmpty else { throw HTMLAppPackageError.invalidArchive }
@@ -1340,7 +1361,21 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func importPortablePackage(from url: URL, replaceExisting: Bool, includePersonalData: Bool = true) throws {
+    /// Local apps that share a lineage with any of `lineageIDs`, keyed by the
+    /// incoming lineage. Used to offer "Update" instead of a duplicate install.
+    func existingApps(matchingLineage lineageIDs: [String]) -> [String: SavedHTMLApp] {
+        var result: [String: SavedHTMLApp] = [:]
+        for lineage in lineageIDs where result[lineage] == nil {
+            if let match = apps.first(where: { $0.lineageID == lineage || $0.id == lineage }) {
+                result[lineage] = match
+            }
+        }
+        return result
+    }
+
+    @discardableResult
+    func importPortablePackage(from url: URL, replaceExisting: Bool, includePersonalData: Bool = true,
+                               updateMatchingApps: Bool = false) throws -> (installed: Int, updated: Int) {
         let decoded = try HTMLAppPackageTransfer.readArchive(from: url)
         let imported = decoded.bundle
         guard !libraryLoadBlocked else { throw HTMLAppPackageError.invalidArchive }
@@ -1404,12 +1439,30 @@ final class AppStore: ObservableObject {
             persistFolders()
             completed = true
             notice = "Restored \(apps.count) HTMLApp\(apps.count == 1 ? "" : "s") from backup."
-            return
+            return (apps.count, 0)
         }
 
+        // Apps that will update an existing local copy keep their local folder;
+        // only create the package folders that newly installed apps need.
+        let updatingOldIDs: Set<String> = updateMatchingApps ? Set(imported.apps.filter { incoming in
+            apps.contains { $0.lineageID == incoming.lineageID || $0.id == incoming.lineageID }
+        }.map(\.id)) : []
+        let packageFoldersByID = Dictionary(uniqueKeysWithValues: imported.folders.map { ($0.id, $0) })
+        var neededFolderIDs = Set(imported.apps.filter { !updatingOldIDs.contains($0.id) }.compactMap(\.folderID))
+        neededFolderIDs.formUnion(imported.links.filter { !updatingOldIDs.contains($0.appID) }.compactMap(\.folderID))
+        var ancestorQueue = Array(neededFolderIDs)
+        while let next = ancestorQueue.popLast() {
+            if let parent = packageFoldersByID[next]?.parentID, !neededFolderIDs.contains(parent) {
+                neededFolderIDs.insert(parent)
+                ancestorQueue.append(parent)
+            }
+        }
+        let foldersToCreate = updatingOldIDs.isEmpty ? imported.folders
+            : imported.folders.filter { neededFolderIDs.contains($0.id) }
+
         var folderIDMap: [String: String] = [:]
-        let importedFoldersByID = Dictionary(uniqueKeysWithValues: imported.folders.map { ($0.id, $0) })
-        var remainingFolders = imported.folders
+        let importedFoldersByID = Dictionary(uniqueKeysWithValues: foldersToCreate.map { ($0.id, $0) })
+        var remainingFolders = foldersToCreate
         var safety = remainingFolders.count + 2
 
         while !remainingFolders.isEmpty, safety > 0 {
@@ -1452,21 +1505,43 @@ final class AppStore: ObservableObject {
 
         var appIDMap: [String: String] = [:]
         var importedApps: [SavedHTMLApp] = []
+        var updatedNames: [String] = []
+        let now = Date()
         for var app in imported.apps {
             let oldID = app.id
+            let lineage = app.lineageID
+            if updateMatchingApps,
+               let index = apps.firstIndex(where: { $0.lineageID == lineage || $0.id == lineage }) {
+                // Same app from another device: update the code in place and
+                // keep this device's data, folder, favorite and permissions.
+                let local = apps[index]
+                recordExternalUpdateCheckpoint(for: local, note: "Before nearby update")
+                apps[index].html = app.html
+                apps[index].name = app.name
+                apps[index].summary = app.summary
+                if let icon = app.favicon { apps[index].favicon = icon }
+                apps[index].updatedAt = now
+                apps[index].lastOpenedAt = now
+                HTMLAppRuntimeStateStore.remove(appID: local.id)
+                appIDMap[oldID] = local.id
+                updatedNames.append(local.name)
+                ForgeConversationLog.append(local.id, kind: "revision", text: "Updated from a nearby device.")
+                continue
+            }
             let newID = makeID()
             app.id = newID
+            app.originID = lineage
             app.folderID = app.folderID.flatMap { folderIDMap[$0] }
             app.folderName = nil
-            app.lastOpenedAt = nil
-            app.updatedAt = Date()
+            app.lastOpenedAt = now
+            app.updatedAt = now
             appIDMap[oldID] = newID
             importedApps.append(app)
         }
 
         apps.insert(contentsOf: importedApps, at: 0)
         FolderAppLinkStore.shared.appendImported(
-            imported.links,
+            imported.links.filter { !updatingOldIDs.contains($0.appID) },
             appIDMap: appIDMap,
             folderIDMap: folderIDMap,
             canonicalApps: apps
@@ -1486,7 +1561,31 @@ final class AppStore: ObservableObject {
             validAppIDs: Set(apps.map(\.id)),
             validFolderIDs: Set(folders.map(\.id))
         )
-        notice = "Imported \(importedApps.count) HTMLApp\(importedApps.count == 1 ? "" : "s") as portable copies."
+        for app in apps where appIDMap.values.contains(app.id) {
+            Task(priority: .utility) { await SourceCache.shared.refresh(app: app, force: false) }
+        }
+        if updatedNames.isEmpty {
+            notice = "Imported \(importedApps.count) HTMLApp\(importedApps.count == 1 ? "" : "s") as portable copies."
+        } else if importedApps.isEmpty {
+            notice = updatedNames.count == 1 ? "Updated \(updatedNames[0])." : "Updated \(updatedNames.count) apps."
+        } else {
+            notice = "Updated \(updatedNames.count) and added \(importedApps.count) app\(importedApps.count == 1 ? "" : "s")."
+        }
+        return (importedApps.count, updatedNames.count)
+    }
+
+    /// Saves the current source as a restorable checkpoint before code that
+    /// didn't come from Forge (e.g. a nearby update) replaces it.
+    private func recordExternalUpdateCheckpoint(for app: SavedHTMLApp, note: String) {
+        var history = editHistory(for: app)
+        let active = history.last?.activeRevisionsAfter ?? []
+        history.append(AIEditCheckpoint(id: UUID(), created: Date(), html: app.html, summary: app.summary,
+                                        note: note, priorActiveRevisions: active, activeRevisionsAfter: active))
+        let url = editHistoryURL(for: app.id)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(Array(history.suffix(40))) {
+            try? data.write(to: url, options: .atomic)
+        }
     }
 
     func claimShareExtensionFiles() {

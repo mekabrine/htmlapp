@@ -2535,6 +2535,13 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             reject(id, code: "invalid_widget", message: "The widget snapshot contains invalid or oversized content.")
             return
         }
+        if args["images"] != nil, appID != "PREVIEW" {
+            do { try HTMLAppWidgetImageStore.save(appID: appID, images: args["images"]) }
+            catch {
+                reject(id, code: "invalid_widget_image", message: error.localizedDescription)
+                return
+            }
+        }
 
         var refreshSpec: HTMLAppWidgetRefreshSpec?
         if let refresh = args["refresh"] as? [String: Any] {
@@ -4700,7 +4707,7 @@ enum HTMLNativeAPIScript {
           perform: (id, action) => call('liveActivities.perform', {id, action}),
           start: (definition) => call('liveActivities.start', definition || {}),
           update: (id, state = {}) => call('liveActivities.update', { ...state, id: String(id || '') }),
-          end: (id) => call('liveActivities.end', { id: String(id || '') }),
+          end: (id, finalState = {}) => call('liveActivities.end', { ...(finalState || {}), id: String(id || '') }),
           list: () => call('liveActivities.list')
         },
         widgets: {

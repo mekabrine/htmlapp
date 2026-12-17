@@ -288,23 +288,23 @@ struct HTMLAppBackendView: View {
     @State private var repairingBackend = false
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 if !HTMLAppBackendFeature.enabled {
                     Section { Text(HTMLAppBackendFeature.unavailableMessage) }
                 } else if let link {
                     Section("Backend details") {
-                        LabeledContent("Backend ID", value: link.appID)
+                        CompatLabeledContent("Backend ID", value: link.appID)
                         if link.sdkVersion == 2 {
                             Text(HTMLAppBackendAPI.origin + "/v2/apps/" + link.appID + "/api").textSelection(.enabled)
                             Text(link.managementKey.isEmpty ? "Shared participant access" : "Owner access")
                         }
                         Button("Copy Backend ID") { UIPasteboard.general.string = link.appID }
                         if let backend {
-                            LabeledContent("Name", value: backend.name)
-                            LabeledContent("Template", value: backend.template.capitalized)
-                            LabeledContent("Revision", value: String(backend.revision))
-                            LabeledContent("Public reads", value: backend.publishRead ? "Enabled" : "Off")
+                            CompatLabeledContent("Name", value: backend.name)
+                            CompatLabeledContent("Template", value: backend.template.capitalized)
+                            CompatLabeledContent("Revision", value: String(backend.revision))
+                            CompatLabeledContent("Public reads", value: backend.publishRead ? "Enabled" : "Off")
                         }
                         Button("Refresh details") { run { backend = try await HTMLAppBackendAPI.status(link) } }
                     }
@@ -335,8 +335,8 @@ struct HTMLAppBackendView: View {
                     }
                     if backend?.template == "notification" {
                         Section("Notifications") {
-                            LabeledContent("APNs on VPS", value: backend?.pushConfigured == true ? "Configured" : "Not configured")
-                            LabeledContent("Phone", value: backend?.deviceRegistered == true ? "Registered" : "Not registered")
+                            CompatLabeledContent("APNs on VPS", value: backend?.pushConfigured == true ? "Configured" : "Not configured")
+                            CompatLabeledContent("Phone", value: backend?.deviceRegistered == true ? "Registered" : "Not registered")
                             Button("Register this phone") {
                                 run {
                                     let token: String = try await withCheckedThrowingContinuation { continuation in
@@ -406,7 +406,7 @@ struct HTMLAppBackendView: View {
                         if source != nil {
                             Button("View script") { showSource = true }
                             if let shareURL {
-                                ShareLink(item: shareURL) { Label("Share script file", systemImage: "square.and.arrow.up") }
+                                CompatShareLink(item: shareURL) { Label("Share script file", systemImage: "square.and.arrow.up") }
                             }
                         }
                         Button(source == nil ? "Attach local Python script" : "Replace local Python script") { importing = true }
@@ -477,7 +477,7 @@ struct HTMLAppBackendView: View {
                     .interactiveDismissDisabled(true)
             }
             .sheet(isPresented: $dataEditor) {
-                NavigationStack {
+                CompatNavigationStack {
                     VStack {
                         TextEditor(text: $dataDraft)
                             .font(.system(.footnote, design: .monospaced))
@@ -511,7 +511,7 @@ struct HTMLAppBackendView: View {
                 }
             }
             .sheet(isPresented: $showSource) {
-                NavigationStack {
+                CompatNavigationStack {
                     ScrollView {
                         Text(source ?? "").font(.system(.footnote, design: .monospaced))
                             .textSelection(.enabled).padding()

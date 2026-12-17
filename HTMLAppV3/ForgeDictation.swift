@@ -134,7 +134,7 @@ final class ForgeDictation: ObservableObject {
             try audio.setActive(true)
             let request = SFSpeechAudioBufferRecognitionRequest()
             request.shouldReportPartialResults = true
-            request.addsPunctuation = true
+            if #available(iOS 16.0, *) { request.addsPunctuation = true }
             // Bias speech recognition toward common app-building terms.
             // This is vocabulary guidance, not an LLM or cloud transcription.
             request.contextualStrings = [

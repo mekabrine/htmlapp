@@ -1,5 +1,71 @@
 [
   {
+    "version": "1.10.0",
+    "summary": "iOS 15–27 support with Liquid Glass, skippable Forge steps, autosaving voice edits, nearby app updates, richer Live Activities, a new Forge Dynamic Island, and a redesigned Library, Settings and tutorial.",
+    "changes": [
+      {
+        "title": "Runs on iOS 15 and up",
+        "description": "HTMLApp now works on iOS 15 through iOS 27, with Liquid Glass controls on iOS 26 and later.",
+        "symbol": "iphone.gen3",
+        "tint": "blue"
+      },
+      {
+        "title": "Skip slow steps",
+        "description": "While Forge builds, tap Skip on web research, API checks, the UI redesign, icon, artwork or app checks to keep going on a slow connection.",
+        "symbol": "forward.fill",
+        "tint": "orange"
+      },
+      {
+        "title": "Forge picks the look",
+        "description": "Forge now designs a strong visual style on its own, so you go straight from your idea to your app.",
+        "symbol": "wand.and.stars",
+        "tint": "purple"
+      },
+      {
+        "title": "Voice edits save themselves",
+        "description": "Edits you speak to a running app save automatically, with Undo. Edit with AI still lets you preview before saving.",
+        "symbol": "mic.fill",
+        "tint": "pink"
+      },
+      {
+        "title": "Nearby Transfer can update apps",
+        "description": "Sending an app to someone who already has it offers to update their copy and keep their data. Transfers now show live progress.",
+        "symbol": "dot.radiowaves.left.and.right",
+        "tint": "cyan"
+      },
+      {
+        "title": "Richer widgets and Live Activities",
+        "description": "Forge can design order-tracker style Live Activities and widgets with logos, steppers, delivery tracks, badges and alerts.",
+        "symbol": "rectangle.3.group.fill",
+        "tint": "green"
+      },
+      {
+        "title": "New Forge Dynamic Island",
+        "description": "See Forge's current stage, a step tracker, elapsed time and progress in the Dynamic Island and on the Lock Screen.",
+        "symbol": "sparkles",
+        "tint": "indigo"
+      },
+      {
+        "title": "Smoother Library",
+        "description": "The grid adapts to any screen and rotation without cutting off apps, and new, received or updated apps jump to the top of Recently Used.",
+        "symbol": "square.grid.2x2.fill",
+        "tint": "blue"
+      },
+      {
+        "title": "New Settings and tutorial",
+        "description": "Settings are grouped by what you do, and the tutorial now teaches everything HTMLApp can do.",
+        "symbol": "gearshape.fill",
+        "tint": "gray"
+      },
+      {
+        "title": "Smaller code exports",
+        "description": "Export Raw Code can leave out the embedded icon to make the file smaller.",
+        "symbol": "doc.text",
+        "tint": "teal"
+      }
+    ]
+  },
+  {
     "version": "1.9.39",
     "summary": "Corrects Forge skill document export and sharing on older iOS versions.",
     "changes": [

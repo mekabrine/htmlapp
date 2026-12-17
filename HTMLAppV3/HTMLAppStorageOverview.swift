@@ -18,9 +18,9 @@ struct HTMLAppStorageOverview: View {
                         Text("HTMLApp could not measure any files. Try refreshing with the device unlocked.")
                             .foregroundStyle(.secondary)
                     } else {
-                        LabeledContent("Total measured", value: size(report.dataBytes + report.bundleBytes))
-                        LabeledContent("App data and files", value: size(report.dataBytes))
-                        LabeledContent("Installed app and extensions", value: size(report.bundleBytes))
+                        CompatLabeledContent("Total measured", value: size(report.dataBytes + report.bundleBytes))
+                        CompatLabeledContent("App data and files", value: size(report.dataBytes))
+                        CompatLabeledContent("Installed app and extensions", value: size(report.bundleBytes))
                     }
                     if report.unreadableCount > 0 {
                         Text("Some files or folders could not be read. The totals may be incomplete.")
@@ -58,12 +58,12 @@ struct HTMLAppStorageOverview: View {
                 }
 
                 Section {
-                    LabeledContent("Measured size", value: size(report.gpu?.bytes ?? 0))
-                    LabeledContent("Cache folders", value: report.gpuFolderCount.formatted())
+                    CompatLabeledContent("Measured size", value: size(report.gpu?.bytes ?? 0))
+                    CompatLabeledContent("Cache folders", value: report.gpuFolderCount.formatted())
                     if let last = UserDefaults.standard.dictionary(forKey: HTMLAppGPUCache.resultKey),
                        let date = last["date"] as? Date {
-                        LabeledContent("Last cleanup", value: date.formatted(date: .abbreviated, time: .shortened))
-                        LabeledContent("Space reclaimed", value: size((last["bytes"] as? NSNumber)?.int64Value ?? 0))
+                        CompatLabeledContent("Last cleanup", value: date.formatted(date: .abbreviated, time: .shortened))
+                        CompatLabeledContent("Space reclaimed", value: size((last["bytes"] as? NSNumber)?.int64Value ?? 0))
                         if let failed = last["failed"] as? Int, failed > 0 {
                             Text("\(failed) folders could not be removed.").foregroundStyle(.secondary)
                         }
@@ -153,7 +153,7 @@ struct HTMLAppStorageOverview: View {
     }
 
     private func sizeRow(_ title: String, _ bytes: Int64) -> some View {
-        LabeledContent {
+        CompatLabeledContent {
             Text(size(bytes)).monospacedDigit()
         } label: {
             Text(title).lineLimit(2)

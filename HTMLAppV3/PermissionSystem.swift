@@ -463,7 +463,7 @@ struct AppPermissionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     HStack(spacing: 14) {

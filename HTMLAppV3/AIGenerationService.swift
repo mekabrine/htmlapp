@@ -303,6 +303,17 @@ final class AIGenerationSession: ObservableObject {
         }
     }
 
+    /// App checks are optional for the person waiting: Skip keeps the draft as
+    /// it is now (including any repair already applied) and marks it unchecked.
+    private func runSkippableChecks(_ checks: @escaping () async throws -> Void) async throws {
+        let completed: Void? = try await optionalStage("App checks", operation: checks)
+        if completed == nil {
+            verificationReport = "App checks were skipped. Try every important button before relying on this app."
+            draftHasBlockingQA = false
+            AIDebugTraceStore.shared.append("FORGE SKIP", "App checks were skipped by the user.")
+        }
+    }
+
     func generate(prompt: String, originalUserPrompt: String? = nil, researchReport: String = "", preplanned: AIPlanningResult? = nil, fromVoice: Bool = false, preserveIcon: Bool = false, attachments: [ForgeAttachment]? = nil) async {
         let inputs = attachments ?? []
         await ForgeAttachmentContext.$images.withValue(inputs) {
@@ -398,7 +409,13 @@ final class AIGenerationSession: ObservableObject {
                         phase = "Finding useful public APIs"
                     }
                     let publicQueries = plan.publicQueries.filter { ForgeCurrentPlace.needsExternalResearch(query: $0, for: originalPrompt) }
-                    publicResearch = await SafePublicAPIResearch.research(queries: publicQueries)
+                    if publicQueries.isEmpty {
+                        publicResearch = ""
+                    } else {
+                        publicResearch = try await optionalStage("API research") {
+                            await SafePublicAPIResearch.research(queries: publicQueries)
+                        } ?? ""
+                    }
                 } else {
                     phase = plan.deviceQueries.isEmpty ? "Using web research" : "Checking device capabilities"
                     publicResearch = ""
@@ -419,10 +436,11 @@ final class AIGenerationSession: ObservableObject {
             }
 
             lastResearch += "\n\n" + ForgePublicAPICatalog.context(for: originalPrompt)
+            let backendLine = HTMLAppBackendFeature.enabled
+                ? "BACKEND REQUIREMENT: " + (runtimeBackendRequired ? "A complete runtime v2 source/manifest bundle and connected frontend are mandatory. Do not substitute a local-only demo." : "Use a runtime backend if needed by the actual requested workflow.") + "\n\n"
+                : ""
             let generationBrief = """
-            BACKEND REQUIREMENT: \(HTMLAppBackendFeature.enabled ? (runtimeBackendRequired ? "A complete runtime v2 source/manifest bundle and connected frontend are mandatory. Do not substitute a local-only demo." : "Use a runtime backend if needed by the actual requested workflow.") : HTMLAppBackendFeature.authoringInstructions)
-
-            AUTHORITATIVE USER REQUEST (takes precedence over inferred defaults):
+            \(backendLine)AUTHORITATIVE USER REQUEST (takes precedence over inferred defaults):
             \(prompt)
 
             IMPLEMENTATION BRIEF (advisory expansion; preserve the request's constraints):
@@ -564,7 +582,7 @@ final class AIGenerationSession: ObservableObject {
                 }
             }
             persistCheckpoint()
-            try await verifyAndRepair(config: config)
+            try await runSkippableChecks { try await self.verifyAndRepair(config: config) }
             try await ensureRuntimeBackend(config: config)
             try Task.checkCancellation()
             phase = "Ready to review"
@@ -641,7 +659,9 @@ final class AIGenerationSession: ObservableObject {
             let plan: AIResearchPlan
             if shouldPlanResearch {
                 phase = "Checking APIs for this change"
-                plan = try await AIHTMLAgent.planResearch(original: originalPrompt, revision: cleanChange, config: AISettingsStore.configuration(for: .planner))
+                plan = try await optionalStage("API check") {
+                    try await AIHTMLAgent.planResearch(original: self.originalPrompt, revision: cleanChange, config: AISettingsStore.configuration(for: .planner))
+                } ?? AIResearchPlan()
             } else {
                 phase = "Preparing focused patch"
                 plan = AIResearchPlan()
@@ -663,7 +683,9 @@ final class AIGenerationSession: ObservableObject {
             let publicResearch: String
             if suppliedResearch.isEmpty, !plan.publicQueries.isEmpty {
                 let publicQueries = plan.publicQueries.filter { ForgeCurrentPlace.needsExternalResearch(query: $0, for: cleanChange) }
-                publicResearch = await SafePublicAPIResearch.research(queries: publicQueries)
+                publicResearch = try await optionalStage("API research") {
+                    await SafePublicAPIResearch.research(queries: publicQueries)
+                } ?? ""
             } else {
                 publicResearch = ""
             }
@@ -815,7 +837,7 @@ Requested edit:
             let reviewedEditHTML = streamedHTML
             sourceReadyForChecks = true
             persistCheckpoint()
-            try await verifyAndRepair(config: config, editRequest: cleanChange, beforeEdit: beforeEditHTML)
+            try await runSkippableChecks { try await self.verifyAndRepair(config: config, editRequest: cleanChange, beforeEdit: beforeEditHTML) }
             try await ensureRuntimeBackend(config: config, request: originalPrompt + "\n" + cleanChange)
             if streamedHTML != reviewedEditHTML {
                 let outcomeIssues = (try? await ForgeEditOutcomeReview.issues(
@@ -1391,7 +1413,7 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
             let response = try await AIProviderClient.complete(config: config,
                 system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
                 messages: [("user", """
-                \(HTMLAppBackendFeature.enabled ? "Complete the requested runtime and widget workflow, including any required runtime bundle and matching frontend." : "Repair only the documented widget/time workflow. Backends are disabled; do not add server code or backend calls.")
+                \(HTMLAppBackendFeature.enabled ? "Complete the requested runtime and widget workflow, including any required runtime bundle and matching frontend." : "Repair only the documented widget/time workflow.")
                 Preserve the current app identity, stored data and working UI.
                 Authoritative request: \(intent)
                 Blocking issues: \(issues.joined(separator: "\n"))
@@ -1620,12 +1642,16 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
         phase = "Refining generated artwork"
         do {
-            let refined = try await AIHTMLAgent.refineAssetScripts(
-                html: streamedHTML,
-                originalPrompt: originalPrompt,
-                drafts: assets,
-                config: AISettingsStore.configuration(for: .icon)
-            )
+            let html = streamedHTML
+            let prompt = originalPrompt
+            guard let refined = try await optionalStage("Artwork", operation: {
+                try await AIHTMLAgent.refineAssetScripts(
+                    html: html,
+                    originalPrompt: prompt,
+                    drafts: assets,
+                    config: AISettingsStore.configuration(for: .icon)
+                )
+            }) else { return assets }
             return refined.isEmpty ? assets : refined
         } catch {
             AIDebugTraceStore.shared.append("ASSET ARTIST", "The dedicated asset-art pass failed; using the coding-agent artwork drafts. \(error.localizedDescription)")
@@ -2342,11 +2368,11 @@ Draw a distinctive, purpose-specific 1024px icon in IconScript. Use a crisp iOS-
             return cached
         }
         let system = """
-You are HTMLApp Forge's combined product-planning and capability-research planner. Plan useful working apps using verified APIs and the documented native bridges. \(HTMLAppBackendFeature.authoringInstructions)
+You are HTMLApp Forge's combined product-planning and capability-research planner. Plan useful working apps using verified APIs and the documented native bridges.\(HTMLAppBackendFeature.authoringInstructions.isEmpty ? "" : " " + HTMLAppBackendFeature.authoringInstructions)
 
 \(ForgeProductContract.rules)
 
-Return exactly one <brief>...</brief>, a one-line <purpose>who, where, why</purpose>, and <backend_required>no</backend_required>. Backend hosting is disabled in this release. Follow with zero or more:
+Return exactly one <brief>...</brief> and a one-line <purpose>who, where, why</purpose>\(HTMLAppBackendFeature.enabled ? ", and <backend_required>yes or no</backend_required>" : ""). Follow with zero or more:
 <assumption>reversible assumption to confirm (at most 3)</assumption>
 <implied_feature>feature, reason and confidence (at most 3)</implied_feature>
 <capability>specific device or public API capability needed</capability>
@@ -2358,7 +2384,7 @@ BRIEF REQUIREMENTS:
 - Keep the <brief> under 300 words and avoid repeating the user's wording.
 - Preserve the user's actual intent and define the smallest complete useful product.
 - Cover outcome, core loop, must features, 0-3 strongly implied adjacent conveniences, structure, data model/persistence, capabilities, widgets/background only when useful, onboarding only when needed, real states, phone/iPad/accessibility experience, completeness, and observable acceptance criteria.
-- Never add accounts, subscriptions, social features, analytics or tracking by default. Backends are disabled; explain any unavailable server-dependent behavior instead of generating server code or fabricating working remote features.
+- Never add accounts, subscriptions, social features, analytics or tracking by default. Apps are self-contained: use on-device storage, documented native capabilities and verified browser-safe public services; never fabricate working remote features.
 
 RESEARCH RULES:
 - Use <device_query> for iPhone/iPad hardware, sensors, camera/microphone, files, downloads, sharing, contacts, photos, calendar, reminders, notifications, biometrics, secure storage, speech, authentication, widgets, WidgetKit, background refresh, or other HTMLApp-native capabilities.
@@ -2440,7 +2466,7 @@ Resolve ambiguity with ordinary reversible defaults. Do not expose hidden reason
 You are HTMLApp Forge's product-specification agent. Convert the user's raw app idea into a compact but implementation-ready product brief for another coding agent.
 \(ForgeProductContract.rules)
 
-Preserve the user's actual intent, then think one step ahead: infer what the user is likely to ask for immediately after trying the first version. Add a small number of high-value adjacent features when they clearly advance the same goal. Do not inflate the scope with generic startup features, dashboards, accounts, analytics, or decorative complexity. Never invent live data sources, native capabilities, APIs, or backend infrastructure.
+Preserve the user's actual intent, then think one step ahead: infer what the user is likely to ask for immediately after trying the first version. Add a small number of high-value adjacent features when they clearly advance the same goal. Do not inflate the scope with generic startup features, dashboards, accounts, analytics, or decorative complexity. Never invent live data sources, native capabilities, APIs, or remote infrastructure.
 
 Examples of good anticipation:
 - "Make a handbook for my e-bike" -> researched specifications for the exact model when identifiable, maintenance schedule, searchable troubleshooting, useful conversions, range/battery helpers, notes/bookmarks, and quick-reference safety info.
@@ -2521,10 +2547,11 @@ It is valid to return both kinds. If neither device capabilities nor external se
         let base = AISettingsStore.resolvedSystemPrompt(research: research)
         // The catalog directory is always visible; detailed entries are injected from planner queries.
         let contract = base.contains("FORGE CORE CONTRACT") ? "" : "\n\n" + ForgeProductContract.rules
-        return base + contract + ForgeRuntimeAuthoring.instructions + ForgeNativeTypedCatalog.promptContract + "\n\n" + ForgeBackendContract.instructions + "\n" + HTMLAppRuntimeContract.instructions + """
+        let backend = ForgeBackendContract.instructions.isEmpty ? "" : "\n\n" + ForgeBackendContract.instructions + "\n" + HTMLAppRuntimeContract.instructions
+        return ForgeQualityMandate.preamble + "\n\n" + base + contract + ForgeRuntimeAuthoring.instructions + ForgeNativeTypedCatalog.promptContract + "\n\n" + ForgeWidgetDesignContract.instructions + backend + "\n\n" + ForgeNativeAppFidelity.instructions + """
 
 REMOTE PUSH AND BACKGROUND VOICE:
-- HTMLAppNative.push.register() requests opt-in iOS push registration and returns a token only on APNs-provisioned builds. This does not create a server. Remote notifications require the user's backend to register tokens and send APNs messages; never claim notifications will arrive before that infrastructure exists.
+- HTMLAppNative.push.register() requests opt-in iOS push registration and returns a token only on APNs-provisioned builds. It does not create a server; never claim remote notifications will arrive. Prefer native local notifications.
 - A web page or WKWebView cannot reliably run custom JavaScript after suspension. Use the native local notification API for on-device reminders. A real walkie-talkie experience needs Apple's PushToTalk framework, approved signing capability, a channel/push server, and a live audio relay. Do not invent a working native PushToTalk API.
 
 HTMLAPP LIVE ACTIVITY COUNTDOWNS AND WIDGETS:
@@ -2535,7 +2562,7 @@ HTMLAPP LIVE ACTIVITY COUNTDOWNS AND WIDGETS:
 WIDGET FAMILY COMPLETENESS (REQUIRED WHEN ADDING WIDGETS):
 - If the app benefits from a Home Screen widget, implement ALL THREE Home Screen families: systemSmall, systemMedium, and systemLarge. Do not publish just a small widget. Configure a widget definition with families: ["systemSmall","systemMedium","systemLarge"], and make each family useful at its available size: small = essential glanceable metric/action context, medium = richer snapshot, large = detailed summary or multi-item view. WidgetKit owns native family rendering. Avoid text overflow and empty placeholders.
 - If the app benefits from Lock Screen widgets, implement ALL THREE Lock Screen families: accessoryCircular (square/circular compact widget), accessoryRectangular (wide rectangle), and accessoryInline (top text line). Configure families: ["accessoryCircular","accessoryRectangular","accessoryInline"]. Make meaningful, legible content for each. Lock Screen widget descriptions may call these square, rectangle, and top text. Use WidgetKit's actual families rather than inventing separate Swift targets.
-- If the app supports both Home Screen and Lock Screen widgets, declare all SIX families or provide appropriately distinct widget definitions for each screen. Update widget snapshots/data bindings coherently for every relevant size, and use the actual HTMLAppNative.widgets.configure/list/remove/reload APIs. Do not claim every widget size has a unique custom free-form layout: the host widget extension controls rendering. Show users how to add and configure each kind in the iOS widget picker.
+- If the app supports both Home Screen and Lock Screen widgets, declare all SIX families or provide appropriately distinct widget definitions for each screen. Update widget snapshots/data bindings coherently for every relevant size, and use the actual HTMLAppNative.widgets.configure/list/remove/reload APIs. Give every family its own snapshot.familyContent tree as described in NATIVE WIDGETS. Show users how to add and configure each kind in the iOS widget picker.
 - Never fabricate WidgetKit support, background frequency guarantees, or make a widget when it does not serve the app's purpose.
 
 APP NAME: Use a very short HTML title of one or two words, maximum 12 characters. No tagline, emoji or App suffix.
@@ -2547,9 +2574,8 @@ DEVICE CHROME AND STATUS BAR RULES:
 - Do not put native status bar or Dynamic Island graphics inside previewHTML/mockups either.
 
 - APNs is not configured for this deployment. Use native local notifications for known on-device reminders; do not promise remote delivery.
-\(HTMLAppRuntimeContract.instructions)
 - For genuine iOS 26 Liquid Glass on a small decorative viewport region, check HTMLAppNative.capabilities.has("ui.glassShow") and call HTMLAppNative.ui.glassShow({x,y,width,height}) with viewport points. This draws one native overlay per app. Keep labels and controls outside the effect region, update its bounds after layout changes, and call ui.glassHide() when leaving the screen. The overlay does not intercept touches. Use the web material below when unavailable.
-- For a web glass surface in HTMLApp, use data-htmlapp-glass on a small toolbar, floating control or sheet. This is a translucent WebKit material with a reduced-transparency fallback. Ensure readable foreground contrast; avoid using glass behind dense text.
+- Liquid Glass web material: data-htmlapp-glass gives any element a refractive, specular glass surface (blur + saturation + highlight edges) with automatic dark mode, reduced-transparency and reduced-motion fallbacks. Use it generously on the app's chrome layer: top navigation/title bars (="bar"), floating action buttons and icon buttons (="button", springs on press), chips, filters, segmented controls and search fields (="pill"), cards that float over imagery or maps (="card"), bottom sheets and popovers (="sheet"), toasts, media/player controls and HUD overlays (="clear" over photos/video), and brand-colored primary actions (="tinted" with --htmlapp-glass-tint). Add data-htmlapp-glass-interactive to any other tappable glass element. Tune with --htmlapp-glass-radius and --htmlapp-glass-blur. Glass belongs to floating controls over content, not behind long paragraphs; give content something colorful or photographic underneath so the glass reads. Keep text contrast at WCAG AA.
 - Animate meaningful changes: tab and screen transitions, sheets opening and closing, expanding controls, reordering, and save feedback. Use short transform or opacity transitions and honor prefers-reduced-motion. Keep the interaction responsive while animation runs.
 - Use real SF Symbol names appropriate to each tab. The host validates names against the installed iOS catalog; prefer familiar symbols with broad OS availability. In web fallback navigation use inline SVG or text.\n\nHTMLAPP GESTURES AND REAL NATIVE TAB BARS:
 - Use gestures when appropriate: swipe between cards and views, pinch-to-zoom photos/maps where applicable, long-press for contextual options, pull-to-refresh where data can refresh, drag-to-reorder, and tactile feedback. Provide accessible buttons as equivalent actions and avoid accidental destructive gestures.
@@ -2595,7 +2621,7 @@ HTMLAPP FACT-CHECK OVERRIDES:
     }
 
     static func patchSystemPrompt(research: String) -> String {
-        ForgeRuntimeAuthoring.instructions + "\n" + """
+        ForgeQualityMandate.preamble + "\n\n" + ForgeRuntimeAuthoring.instructions + "\n" + """
 You are HTMLApp's code-editing agent. Completion requires implementing the literal request, not a reassuring summary. Inspect handlers, routes, storage and native integrations before patching. The edit contract is advisory interpretation; the user's words remain authoritative. For vague aesthetic edits make reversible improvements without removing features. For behavioral edits implement the actual workflow including loading, empty, denied and failure states. Treat app history as background evidence; preserve the actual current source and honor the latest request. Retain reliable synthetic workflow and storage probes for behavior outside the requested change. Never substitute styling for functionality. State exactly what changed in edit_summary; never claim tests you did not perform. Preserve the existing HTML title unless the user asks for a rename. Edit the existing single-file HTML app with the smallest safe patch that satisfies the requested change. Preserve all unrelated behavior, IDs, storage keys, API integrations, permissions, navigation and working code. Prefer patching over rewriting.
 If adding Home Screen widgets, support all three WidgetKit families (systemSmall, systemMedium, systemLarge); if adding Lock Screen widgets, support all three (accessoryCircular, accessoryRectangular, accessoryInline). If supporting both screens, declare all six or equivalent screen-specific configurations. Use actual HTMLAppNative.widgets.configure families, not invented APIs.
 Keep the saved app's real iOS status bar visible by default. When an immersive redesign genuinely needs to hide it, place <meta name="htmlapp-status-bar" content="hidden"> in the HTML head; otherwise omit it. Preserve the current visibility in unrelated edits. Never draw a fake status bar or Dynamic Island.
@@ -2630,15 +2656,15 @@ the existing element can be styled instead. Ensure labels and inputs remain
 associated and tappable at 320pt width and tablet widths.
 
 EDIT ACCEPTANCE:
-\(HTMLAppBackendFeature.authoringInstructions)
 Animate meaningful new or changed interactions, including navigation, sheets, and state changes. Honor prefers-reduced-motion.
 When asked to fix tab selection after opening a destination from a button, route every entry point through the same navigation function. Prefer HTMLAppNative.screens for matching tab destinations when available, with a local fallback. Preserve existing IDs and state.
 Keep the original user request authoritative. Treat inferred targets and planner text as advisory; if they conflict with the actual DOM or request, inspect the full source and choose the smallest coherent change. For ambiguous requests preserve data, features and navigation. Trace the changed interaction from user action through state update and persistence to rendered result, then check its existing callers. Summarize only changes actually present in the patch. Never claim runtime tests were executed merely from reading source.
 
 RULES:
 \(designGuide)
-\(ForgeBackendContract.instructions)
-\(HTMLAppRuntimeContract.instructions)
+\(ForgeWidgetDesignContract.instructions)
+\(ForgeNativeAppFidelity.instructions)
+\(HTMLAppBackendFeature.enabled ? ForgeBackendContract.instructions + "\n" + HTMLAppRuntimeContract.instructions : "")
 Decide if <ui_polish_needed> should be yes. Say yes ONLY when the requested edit significantly changes visual identity, layout hierarchy, theme, or multiple screens and a separate UI specialist could meaningfully help. Say no for bug fixes, functional changes, wording, colors on one component, and ordinary small revisions; do not waste a specialist call.
 Keep or improve native-feeling animation and mobile interactions. Do not fabricate facts, APIs, live data or capabilities. If the revision depends on something uncertain, use the documented research below; if no credible API is available, implement an honest local/limited state rather than fake data.
 
@@ -3071,6 +3097,8 @@ SOURCE:
         config: AIProviderConfiguration
     ) async throws -> String {
         let system = """
+\(ForgeQualityMandate.preamble)
+
 You are HTMLApp's Coding Agent. Apply the smallest code changes that resolve the confirmed app-check failures.
 Verify the diagnosis against the source. If the diagnosis is unavailable, use the test failures directly.
 Preserve the app's UI, working controls, IDs, storage keys, bundled files and native integrations.
@@ -3102,6 +3130,8 @@ SOURCE:
 
     static func review(html: String, originalPrompt: String, research: String, localIssues: [String], config: AIProviderConfiguration) async throws -> String {
         let system = """
+\(ForgeQualityMandate.preamble)
+
 You are HTMLApp's final QA reviewer. Review the complete HTML/CSS/JavaScript source for likely functional defects and mobile UI quality problems. Check that controls have actions, navigation and state transitions make sense, APIs are not fabricated, error/loading/empty states are honest, permissions require gestures, touch targets are usable, light/dark layouts are coherent, and motion makes the app feel alive without being distracting. Also check for obvious syntax/DOM-reference problems.
 
 Do not claim you visually rendered or device-tested anything you cannot actually observe. Do not invent failures. If you find a concrete issue, return a minimal exact SEARCH/REPLACE patch. If no concrete source-level issue is found, leave <htmlapp_patch> empty.
@@ -3135,6 +3165,8 @@ HTML to review:
         config: AIProviderConfiguration
     ) async throws -> String {
         let system = """
+\(ForgeQualityMandate.preamble)
+
 You are HTMLApp's recovery editor. The previous app-generation response was truncated or malformed. Reconstruct it into one complete, valid HTMLApp response while preserving all useful work already present. Fix unclosed HTML/CSS/JavaScript, missing required sections, duplicated cutoff text, and obvious source errors. Do not invent APIs or data. Return exactly:
 <build_summary>concise implementation conclusions</build_summary>
 <description>one sentence</description>

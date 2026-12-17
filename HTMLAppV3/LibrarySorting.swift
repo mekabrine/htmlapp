@@ -113,14 +113,15 @@ enum LibraryDisplayItem: Identifiable {
         }
     }
 
-    /// "Recently Used" treats creation as activity. A brand-new app therefore
-    /// appears immediately at the top without requiring the user to open it first.
+    /// "Recently Used" treats creating, receiving, importing and updating an
+    /// app as activity, so any app that was just added or changed appears at
+    /// the top as if it had just been opened.
     var recentActivityAt: Date {
         switch self {
         case .folder(let folder):
             return max(folder.createdAt, LibraryFolderActivityStore.lastOpenedAt(folder.id) ?? .distantPast)
         case .app(let app):
-            return max(app.createdAt, app.lastOpenedAt ?? .distantPast)
+            return max(app.createdAt, app.updatedAt, app.lastOpenedAt ?? .distantPast)
         }
     }
 }

@@ -165,13 +165,17 @@ struct AIGenerationView: View {
     private var isWidgetVoiceEntry: Bool { shortcutSource == "widgetMic" && existingApp == nil }
 
     private let initialEdit: String
+    /// Voice edits started from a running app save as soon as they pass
+    /// checks. Only "Edit with AI" keeps the unsaved preview for review.
+    private let autoSaveEdits: Bool
     private let liveScreenContext: ForgeScreenContext?
     @State private var includeScreenImage = false
 
     init(existingApp: SavedHTMLApp? = nil, initialPrompt: String = "",
          shortcutGenerationNonce: Int = 0, shortcutSource: String = "siri",
-         importedDraft: RemoteHTMLImportDraft? = nil, demoMode: Bool = false, initialEdit: String = "", initialAttachments: [ForgeAttachment] = [], liveScreenContext: ForgeScreenContext? = nil) {
+         importedDraft: RemoteHTMLImportDraft? = nil, demoMode: Bool = false, initialEdit: String = "", initialAttachments: [ForgeAttachment] = [], liveScreenContext: ForgeScreenContext? = nil, autoSaveEdits: Bool = false) {
         self.initialEdit = initialEdit
+        self.autoSaveEdits = autoSaveEdits && existingApp != nil && !demoMode
         self.liveScreenContext = liveScreenContext
         let attachmentSelection = ForgeAttachmentSelection()
         attachmentSelection.items = initialAttachments
@@ -277,7 +281,7 @@ struct AIGenerationView: View {
     }
 
     private var navigationPage: some View {
-        NavigationStack { reviewAndRecoveryPresentation }
+        CompatNavigationStack { reviewAndRecoveryPresentation }
         .forgeAttachments(attachments, dictation: dictation, onCancel: { clearRequestAttachments() }) { words, items in
             attachments.items = items
             changePrompt = words
@@ -495,7 +499,7 @@ struct AIGenerationView: View {
                 Text("Yes is selected automatically after \(uiReviewSeconds) seconds.").font(.footnote)
             }
             .padding(24)
-            .presentationDetents([.medium])
+            .compatPresentationDetents([.medium])
         }
         .navigationTitle(importedDraft != nil ? "Edit imported HTML" : existingApp == nil ? "Generate" : "Edit with AI")
         .alert("Full app rewrite required?", isPresented: $rewriteApprovalPending) {
@@ -516,8 +520,10 @@ struct AIGenerationView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if !attachments.files.isEmpty {
-                ToolbarItem(placement: .confirmationAction) {
+            // Conditional toolbar *items* need iOS 16; conditional item
+            // *content* works on iOS 15.
+            ToolbarItem(placement: .confirmationAction) {
+                if !attachments.files.isEmpty {
                     Menu {
                         ForEach(attachments.files) { item in
                             Button("Remove \(item.name)", role: .destructive) { attachments.items.removeAll { $0.id == item.id } }
@@ -544,8 +550,8 @@ struct AIGenerationView: View {
                 }
                 .disabled(saving)
             }
-            if !unsavedEditHistory.isEmpty {
-                ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .confirmationAction) {
+                if !unsavedEditHistory.isEmpty {
                     Button {
                         guard !session.isWorking, !saving,
                               let previous = unsavedEditHistory.popLast() else { return }
@@ -562,8 +568,8 @@ struct AIGenerationView: View {
                     .disabled(session.isWorking || saving)
                 }
             }
-            if developerMode && (debugTrace.isActive || !debugTrace.history.isEmpty) {
-                ToolbarItem(placement: .confirmationAction) {
+            ToolbarItem(placement: .confirmationAction) {
+                if developerMode && (debugTrace.isActive || !debugTrace.history.isEmpty) {
                     Button { showDebug = true } label: { Image(systemName: "ladybug") }
                         .accessibilityLabel("View AI debug trace")
                 }
@@ -590,7 +596,7 @@ struct AIGenerationView: View {
             if !questionAlreadyAsked { return }
             resolveCreationQuestion(answer: choiceResponse.isEmpty ? "Choose the most practical option" : choiceResponse)
         }) {
-            NavigationStack {
+            CompatNavigationStack {
                 VStack(alignment: .leading, spacing: 16) {
                     Text("One quick question").font(.title2.bold())
                     Text(questionTitle)
@@ -607,8 +613,8 @@ struct AIGenerationView: View {
                         }
                         .buttonStyle(.bordered)
                     }
-                    TextField("Or describe your preference", text: $customQuestionAnswer, axis: .vertical)
-                        .lineLimit(2...4).textFieldStyle(.roundedBorder)
+                    CompatMultilineTextField("Or describe your preference", text: $customQuestionAnswer, lines: 2...4)
+                        .textFieldStyle(.roundedBorder)
                         .focused($questionFieldFocused)
                         .onChange(of: customQuestionAnswer) { _ in lastQuestionInteraction = Date() }
                         .onChange(of: questionFieldFocused) { _ in lastQuestionInteraction = Date() }
@@ -632,7 +638,7 @@ struct AIGenerationView: View {
                     }
                 }
             }
-            .presentationDetents([.medium, .large])
+            .compatPresentationDetents([.medium, .large])
         }
     }
 
@@ -713,7 +719,7 @@ struct AIGenerationView: View {
         }
         .sheet(isPresented: $showingRequestContext) { requestContextSheet }
         .sheet(isPresented: $showRunHistory) {
-            NavigationStack {
+            CompatNavigationStack {
                 ScrollView {
                     VStack(spacing: 16) {
                         ForgeWorkRing(runs: workTracker.recentRuns,
@@ -786,7 +792,7 @@ struct AIGenerationView: View {
     }
 
     private var requestContextSheet: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section("Model context") {
                     Toggle("App request history", isOn: $includeHistory)
@@ -981,12 +987,14 @@ struct AIGenerationView: View {
                     }
                     Text("After generation, you can request one more UI review. No is selected automatically after five seconds.")
                         .font(.caption).foregroundStyle(.secondary)
-                    Toggle("Let me choose how it looks first", isOn: $stylePickerEnabled)
-                        .font(.subheadline)
-                    Text(stylePickerEnabled
-                         ? "Start Generating makes three mockups first. Choose one to build the full app."
-                         : "Forge will start building right away.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if ForgeStylePicking.isEnabled {
+                        Toggle("Let me choose how it looks first", isOn: $stylePickerEnabled)
+                            .font(.subheadline)
+                        Text(stylePickerEnabled
+                             ? "Start Generating makes three mockups first. Choose one to build the full app."
+                             : "Forge will start building right away.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
 
                 Button {
@@ -1021,7 +1029,7 @@ struct AIGenerationView: View {
                 }
             }
         }
-        .scrollDisabled(promptMicHeld && (!isWidgetVoiceEntry || widgetTapRecordingFinished))
+        .compatScrollDisabled(promptMicHeld && (!isWidgetVoiceEntry || widgetTapRecordingFinished))
     }
 
 
@@ -1209,7 +1217,8 @@ struct AIGenerationView: View {
         }
         guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         if requestOfflineForgeIfNeeded(edit: false) { return }
-        let showStyles = shortcutSource == "libraryMic" ? libraryVoiceStylePreviews : stylePickerEnabled
+        let showStyles = ForgeStylePicking.isEnabled &&
+            (shortcutSource == "libraryMic" ? libraryVoiceStylePreviews : stylePickerEnabled)
         if showStyles && existingApp == nil && !demoMode {
             exploreStyleOptions()
         } else {
@@ -1627,6 +1636,25 @@ struct AIGenerationView: View {
         generateApp()
     }
 
+    /// The optional step that can be skipped right now, for the progress screen.
+    private var currentSkippableStep: String? {
+        if browserResearch.isBrowsing { return "Web research" }
+        if let stage = session.skippableStage { return stage }
+        if session.phase == "Polishing the interface" { return "UI redesign" }
+        return nil
+    }
+
+    private func skipCurrentOptionalStep() {
+        if browserResearch.isBrowsing {
+            browserResearch.skip()
+        } else if session.skippableStage != nil {
+            session.skipCurrentStage()
+        } else if session.phase == "Polishing the interface" {
+            skipUIPolish = true
+            polishTask?.cancel()
+        }
+    }
+
     private var studioView: some View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
@@ -1716,7 +1744,16 @@ struct AIGenerationView: View {
                             title: browserResearch.isBrowsing ? browserResearch.status : session.phase,
                             explanation: currentProgressNote,
                             active: true,
-                            runs: workTracker.recentRuns
+                            runs: workTracker.recentRuns,
+                            recentSteps: session.activity,
+                            skippableStep: currentSkippableStep,
+                            onSkip: skipCurrentOptionalStep,
+                            onStop: demoMode ? nil : { stopKeepingDraft() },
+                            onHurry: showHurryUp && !hurriedThisRun && !quickMode && !AISettingsStore.quickModel.isEmpty ? {
+                                UserDefaults.standard.set(true, forKey: "forge.hurryUpCurrentRun")
+                                hurriedThisRun = true
+                                quickMode = true
+                            } : nil
                         )
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .background(.background)
@@ -1770,8 +1807,7 @@ struct AIGenerationView: View {
                         }
                         if showingChange {
                             HStack(spacing: 8) {
-                                TextField("Tell AI what to change…", text: $changePrompt, axis: .vertical)
-                                    .lineLimit(1...4)
+                                CompatMultilineTextField("Tell AI what to change…", text: $changePrompt, lines: 1...4)
                                     .textFieldStyle(.roundedBorder)
                                 Button {
                                     if dictation.recording {
@@ -1987,10 +2023,10 @@ struct AIGenerationView: View {
             Text(recent.isEmpty ? "Listening to your words…" : recent)
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .minimumScaleFactor(0.65)
-                .lineLimit(2...5)
+                .compatLineLimit(2...5)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.primary)
-                .contentTransition(.opacity)
+                .compatOpacityContentTransition()
                 .accessibilityLabel(recent.isEmpty ? "Listening" : recent)
             Text("Release the microphone to use these words")
                 .font(.footnote)
@@ -2202,7 +2238,8 @@ struct AIGenerationView: View {
         let job = UUID().uuidString
         forgeActivityJobID = job
         if #available(iOS 16.2, *) {
-            forgeActivityStartTask = Task { await HTMLAppForgeActivityService.start(job: job, edit: edit, phase: "Preparing") }
+            let title = edit ? (existingApp?.name ?? "Your app") : String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40))
+            forgeActivityStartTask = Task { await HTMLAppForgeActivityService.start(job: job, edit: edit, phase: "Preparing", title: title) }
         }
     }
 
@@ -2221,9 +2258,11 @@ struct AIGenerationView: View {
         if #available(iOS 16.2, *) {
             let starting = forgeActivityStartTask
             forgeActivityStartTask = nil
+            let succeeded = session.errorMessage == nil && !session.streamedHTML.isEmpty &&
+                !["Generation stopped", "Edit stopped", "Verification stopped"].contains(session.phase)
             Task {
                 await starting?.value
-                await HTMLAppForgeActivityService.finish(job: job)
+                await HTMLAppForgeActivityService.finish(job: job, success: succeeded)
             }
         }
     }
@@ -2714,6 +2753,17 @@ Requested edit:
             ForgeTasteMemory.recordEditPreference(change)
             changePrompt = ""
             showingChange = true
+            if autoSaveEdits {
+                // Save straight away; the person returns to their running app.
+                if session.streamedHTML != previousHTML {
+                    await HTMLAppForgeCompletionFeedback.announce(edit: true)
+                    saveGeneratedApp()
+                } else {
+                    store.notice = "No changes were needed."
+                    dismiss()
+                }
+                return
+            }
             await offerInitialUIReview(originalPrompt: change)
             session.persistCheckpoint()
             if session.errorMessage == nil && !Task.isCancelled {
@@ -3178,7 +3228,7 @@ private struct ForgeDetailsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 12) {
                 Picker("Forge details", selection: $tab) {
                     Text("Plan").tag("Plan")
@@ -3315,8 +3365,7 @@ private struct ForgeTranscriptReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if editing {
-                TextField("Edit your spoken prompt", text: $draft, axis: .vertical)
-                    .lineLimit(2...7)
+                CompatMultilineTextField("Edit your spoken prompt", text: $draft, lines: 2...7)
                     .textFieldStyle(.roundedBorder)
                     .focused($focused)
                     .onAppear { focused = true }

@@ -1,5 +1,8 @@
 import Foundation
 import CryptoKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 enum HTMLAppSharedContainer {
     static let originalGroupID = "group.com.mekabrine.htmlapp"
@@ -148,8 +151,37 @@ struct HTMLAppWidgetElement: Codable, Hashable {
     var lineWidth: Double? = nil
     var segments: Int? = nil
     var closed: Bool? = nil
+    // Schema 3: richer branded layouts (order trackers, delivery tracks, badges).
+    /// Named image published with widgets.configure/liveActivities images:{name: base64}.
+    var imageName: String? = nil
+    /// fit (default) or fill for image nodes.
+    var contentMode: String? = nil
+    /// stepper: ordered stage labels; currentStep is the zero-based active stage.
+    var steps: [String]? = nil
+    var currentStep: Int? = nil
+    /// track: marker symbol travels along a bar; endSymbol sits at the destination.
+    var endSymbol: String? = nil
+    var rotation: Double? = nil
+    var offsetX: Double? = nil
+    var offsetY: Double? = nil
+    var italic: Bool? = nil
+    var strikethrough: Bool? = nil
+    var monospacedDigit: Bool? = nil
+    /// uppercase or lowercase.
+    var textCase: String? = nil
+    var kerning: Double? = nil
+    /// Background gradient for any node (2–5 hex colors, top-leading → bottom-trailing).
+    var gradientColors: [String]? = nil
+    var shadowRadius: Double? = nil
+    var shadowHex: String? = nil
+    /// Numbers roll between updates instead of cross-fading (iOS 17+).
+    var numeric: Bool? = nil
+    /// Width/height ratio for images and shapes.
+    var aspectRatio: Double? = nil
+    /// Marks the node as accent-tinted in tinted/Lock Screen rendering modes.
+    var accentable: Bool? = nil
 
-    static let types: Set<String> = ["row", "column", "overlay", "text", "symbol", "image", "timer", "progress", "ring", "spacer", "divider", "circle", "rectangle", "capsule", "lineChart", "barChart", "waveform", "gauge", "segmentedMeter", "route", "path", "gradient"]
+    static let types: Set<String> = ["row", "column", "overlay", "text", "symbol", "image", "timer", "progress", "ring", "spacer", "divider", "circle", "rectangle", "capsule", "lineChart", "barChart", "waveform", "gauge", "segmentedMeter", "route", "path", "gradient", "stepper", "track", "badge", "label"]
     static let fields: Set<String> = ["title", "subtitle", "value", "unit", "footer", "eyebrow"]
     func isValid(depth: Int = 0, count: inout Int) -> Bool {
         count += 1
@@ -181,6 +213,22 @@ struct HTMLAppWidgetElement: Codable, Hashable {
             if !value.isFinite || abs(value) > 1_000_000 { return false }
         }
         if let minimum, let maximum, minimum >= maximum { return false }
+        for (number, bounds) in [(rotation, -360.0...360.0), (offsetX, -200...200), (offsetY, -200...200),
+                                 (kerning, -2...12), (shadowRadius, 0...24), (aspectRatio, 0.1...10)] {
+            if let number, !number.isFinite || !bounds.contains(number) { return false }
+        }
+        if let imageName, !HTMLAppWidgetImageStore.isValidName(imageName) { return false }
+        if let contentMode, !["fit", "fill"].contains(contentMode) { return false }
+        if let textCase, !["uppercase", "lowercase"].contains(textCase) { return false }
+        if let steps, !(2...6).contains(steps.count) || steps.contains(where: { $0.count > 24 }) { return false }
+        if let currentStep, !(0...6).contains(currentStep) { return false }
+        if (endSymbol?.count ?? 0) > 100 { return false }
+        let hexPattern = #"^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$"#
+        if let shadowHex, shadowHex.range(of: hexPattern, options: .regularExpression) == nil { return false }
+        if let gradientColors, !(2...5).contains(gradientColors.count) || gradientColors.contains(where: {
+            $0.range(of: hexPattern, options: .regularExpression) == nil
+        }) { return false }
+        if type == "stepper", (steps?.count ?? 0) < 2 { return false }
         if ["lineChart", "barChart", "waveform"].contains(type), (samples?.count ?? 0) < 2 { return false }
         if ["route", "path"].contains(type), (points?.count ?? 0) < 2 { return false }
         let container = ["row", "column", "overlay"].contains(type)
@@ -858,3 +906,96 @@ enum HTMLAppWidgetNetwork {
 
 
 
+
+
+/// Named images an HTMLApp publishes for its widgets and Live Activities.
+/// Images live in the shared App Group, so a Live Activity can show a real
+/// logo or photo without spending its 4 KB ActivityKit payload budget.
+enum HTMLAppWidgetImageStore {
+    static let maximumImages = 16
+    static let maximumEncodedBytes = 1_500_000
+    static let maximumPixelSide: CGFloat = 640
+
+    static func isValidName(_ name: String) -> Bool {
+        name.range(of: #"^[A-Za-z0-9_-]{1,40}$"#, options: .regularExpression) != nil
+    }
+
+    private static func safeAppID(_ appID: String) -> String {
+        String(appID.filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }.prefix(80))
+    }
+
+    static func directory(appID: String) -> URL? {
+        let id = safeAppID(appID)
+        guard !id.isEmpty else { return nil }
+        return HTMLAppSharedContainer.directory?
+            .appendingPathComponent("WidgetImages", isDirectory: true)
+            .appendingPathComponent(id, isDirectory: true)
+    }
+
+    static func url(appID: String, name: String) -> URL? {
+        guard isValidName(name) else { return nil }
+        return directory(appID: appID)?.appendingPathComponent(name + ".png")
+    }
+
+    #if canImport(UIKit)
+    /// Saves `{name: base64 or data URL}`. A null/empty value removes that
+    /// image. Returns the names that are now stored.
+    @discardableResult
+    static func save(appID: String, images raw: Any?) throws -> [String] {
+        guard let images = raw as? [String: Any], !images.isEmpty else { return names(appID: appID) }
+        guard images.count <= maximumImages, let folder = directory(appID: appID) else {
+            throw NSError(domain: "HTMLAppWidgetImages", code: 1, userInfo: [NSLocalizedDescriptionKey:
+                "Publish at most \(maximumImages) widget images per call."])
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, value) in images {
+            guard isValidName(name), let target = url(appID: appID, name: name) else {
+                throw NSError(domain: "HTMLAppWidgetImages", code: 2, userInfo: [NSLocalizedDescriptionKey:
+                    "Widget image names use 1–40 letters, digits, - or _."])
+            }
+            let encoded = (value as? String) ?? ""
+            if encoded.isEmpty {
+                try? FileManager.default.removeItem(at: target)
+                continue
+            }
+            guard encoded.utf8.count <= maximumEncodedBytes else {
+                throw NSError(domain: "HTMLAppWidgetImages", code: 3, userInfo: [NSLocalizedDescriptionKey:
+                    "Widget image \(name) is too large; keep each under about 1 MB."])
+            }
+            let body = encoded.components(separatedBy: ",").last ?? encoded
+            guard let data = Data(base64Encoded: body, options: .ignoreUnknownCharacters),
+                  let image = UIImage(data: data), image.size.width > 0, image.size.height > 0 else {
+                throw NSError(domain: "HTMLAppWidgetImages", code: 4, userInfo: [NSLocalizedDescriptionKey:
+                    "Widget image \(name) is not a valid PNG or JPEG."])
+            }
+            let scale = min(1, maximumPixelSide / max(image.size.width * image.scale, image.size.height * image.scale))
+            let size = CGSize(width: max(1, (image.size.width * image.scale * scale).rounded()),
+                              height: max(1, (image.size.height * image.scale * scale).rounded()))
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let png = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+            try png.write(to: target, options: .atomic)
+        }
+        return names(appID: appID)
+    }
+
+    static func image(appID: String, name: String) -> UIImage? {
+        guard let url = url(appID: appID, name: name),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+    #endif
+
+    static func names(appID: String) -> [String] {
+        guard let folder = directory(appID: appID),
+              let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return [] }
+        return files.filter { $0.hasSuffix(".png") }.map { String($0.dropLast(4)) }.sorted()
+    }
+
+    static func removeAll(appID: String) {
+        guard let folder = directory(appID: appID) else { return }
+        try? FileManager.default.removeItem(at: folder)
+    }
+}

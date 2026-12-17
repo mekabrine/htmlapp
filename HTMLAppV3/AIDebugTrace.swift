@@ -197,7 +197,7 @@ struct AIDebugTraceView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 0) {
                 if !trace.history.isEmpty {
                     Picker("Saved run", selection: $selectedID) {
@@ -247,7 +247,7 @@ struct AIDebugTraceView: View {
                     } label: { Image(systemName: "doc.on.doc") }
                         .accessibilityLabel("Copy selected AI log")
 
-                    ShareLink(item: displayed) {
+                    CompatShareLink(item: displayed) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .accessibilityLabel("Share selected AI log")

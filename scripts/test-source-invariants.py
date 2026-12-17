@@ -119,11 +119,17 @@ assert "Regenerate from scratch" in source("HTMLAppV3/AIGenerationView.swift")
 assert "symbols.search" in native and "symbols.render" in native
 assert "lastEditSummary" in ai
 
-assert 'WhisperKit' in project and 'package: WhisperKit' in project
+# WhisperKit needs iOS 16; it lives in an embedded, unlinked framework loaded
+# at runtime on iOS 16+. iOS 15 falls back to Apple recognition.
+assert 'package: WhisperKit' in project and 'target: HTMLAppWhisper' in project and 'link: false' in project
+assert 'import WhisperKit' in source("HTMLAppWhisper/HTMLAppWhisperEngine.swift")
+assert 'import WhisperKit' not in source("HTMLAppV3/HTMLAppOfflineSpeech.swift")
+assert '#available(iOS 16.0, *)' in source("HTMLAppV3/HTMLAppOfflineSpeech.swift")
+assert 'SFSpeechURLRecognitionRequest' in source("HTMLAppV3/HTMLAppOfflineSpeech.swift")
 assert 'htmlapp.dictationEngine' in source("HTMLAppV3/ForgeDictation.swift")
 assert 'HTMLAppOfflineSpeech.shared.transcribe' in source("HTMLAppV3/ForgeDictation.swift")
-assert 'Try Alternative Instead' in source("HTMLAppV3/OnboardingSettings.swift")
-assert 'Picker("Voice Dictation"' in source("HTMLAppV3/OnboardingSettings.swift"), "Settings must offer Apple Speech and Whisper"
+assert 'Picker("Dictation engine"' in source("HTMLAppV3/OnboardingSettings.swift"), "Onboarding must let people try both dictation engines"
+assert 'SettingsRow("Voice Dictation"' in source("HTMLAppV3/OnboardingSettings.swift"), "Settings must offer Apple Speech and the alternative engine"
 assert "generateSingle(for request:" in source("HTMLAppV3/ForgeStylePreview.swift"), "AI preview generator must accept an independent request"
 assert "exploringStyles = true" in source("HTMLAppV3/AIGenerationView.swift"), "Preview loading state must render"
 assert "Never auto-open an already saved app" in source("HTMLAppV3/LibraryUI.swift"), "Saved app must not be forced open"
@@ -146,7 +152,10 @@ assert '"Choose a Look"' not in source("HTMLAppV3/AIGenerationView.swift")
 assert 'previewHTML)' in source("HTMLAppV3/ForgeStylePreview.swift")
 assert 'ForgeStyleReferenceStore.save' in source("HTMLAppV3/AIGenerationView.swift")
 assert 'HTMLAppForgeActivityWidget()' in source("HTMLAppWidgets/HTMLAppWidgets.swift")
-assert 'ProgressView(value: context.state.progress)' in source("HTMLAppWidgets/HTMLAppForgeActivityWidget.swift")
+forge_activity = source("HTMLAppWidgets/HTMLAppForgeActivityWidget.swift")
+assert 'ProgressView(value: min(max(context.state.progress, 0), 1))' in forge_activity
+assert 'stepper(context)' in forge_activity and '.keylineTint(' in forge_activity and 'Text(started, style: .timer)' in forge_activity
+assert 'HTMLAppForgeStages.stage(for: phase)' in source("HTMLAppV3/HTMLAppForgeActivityService.swift")
 assert 'HTMLAppForgeActivityService.start' in source("HTMLAppV3/AIGenerationView.swift")
 assert 'HTMLAppForgeActivityService.finish' in source("HTMLAppV3/AIGenerationView.swift")
 assert 'HTMLAppWidgetReloadCoordinator.request()' in source("HTMLAppV3/NativeAPIBridge.swift")
@@ -196,7 +205,10 @@ assert 'ForgeRunOptions.$quick.withValue' in source("HTMLAppV3/AIGenerationView.
 assert 'static var quickModel:' in source("HTMLAppV3/AIConfiguration.swift")
 assert 'skipCurrentStage()' in source("HTMLAppV3/AIGenerationService.swift")
 assert 'Button("Skip")' in source("HTMLAppV3/AIGenerationView.swift")
-assert 'Start Hands-On Forge Practice' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'Start Hands-On Practice' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'func skipCurrentOptionalStep()' in source("HTMLAppV3/AIGenerationView.swift") and 'browserResearch.skip()' in source("HTMLAppV3/AIGenerationView.swift")
+for stage in ['"API research"', '"App checks"', '"Artwork"', '"App icon"', '"Prompt improvement"']:
+    assert 'optionalStage(' + stage in source("HTMLAppV3/AIGenerationService.swift"), stage
 assert 'ForgeDraftCheckpointStore.clear()' in source("HTMLAppV3/AIGenerationView.swift")
 
 assert "case \"FILL\":" in source("HTMLAppV3/AIIconRenderer.swift")
@@ -238,9 +250,9 @@ assert 'DisclosureGroup("Built-in Forge system prompt")' not in source("HTMLAppV
 assert 'get { defaultSystemPrompt }' in source("HTMLAppV3/AIConfiguration.swift")
 assert 'systemSmall, systemMedium, and systemLarge' in ai
 assert 'accessoryCircular (square/circular compact widget)' in ai
-assert 'Toggle("Sync Saved Apps"' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'SettingsRow("iCloud Sync"' in source("HTMLAppV3/OnboardingSettings.swift")
 assert 'if iCloudSyncApps {' in source("HTMLAppV3/OnboardingSettings.swift")
-assert 'Toggle("Include Saved App Data"' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'SettingsRow("Include App Data"' in source("HTMLAppV3/OnboardingSettings.swift")
 assert 'actor HTMLAppICloudSync' in source("HTMLAppV3/HTMLAppICloudSync.swift")
 assert 'HTMLAppICloudPreferences.includeData' in source("HTMLAppV3/AppCore.swift")
 assert 'com.apple.developer.ubiquity-container-identifiers' in source("HTMLApp/HTMLApp.entitlements")
@@ -384,7 +396,7 @@ assert 'requestDelayKey) == nil { return 0 }' in source("HTMLAppV3/AIConfigurati
 assert 'openWebClipProfileInSafari(for app:' in core
 assert 'deferredLaunchSave' in core
 assert 'HTMLAppWebWarmup.prime()' in web_source
-assert 'numberOfSteps = 6' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'enum OnboardingPage: Int, CaseIterable' in source("HTMLAppV3/OnboardingSettings.swift")
 assert 'ForgeQuickClassifier.decide(for:' in forge
 assert 'ai.quickMode.policy' in source("HTMLAppV3/AISettingsView.swift")
 
@@ -959,7 +971,7 @@ assert "HTMLFileImportPayload.read(url)" in library and "HTMLFileImportPayload.r
 assert "HTMLExternalFileInbox.read(url)" in source("HTMLAppV3/HTMLFileImport.swift")
 assert "HTMLExternalFileInbox.disposeIfStaged(url)" in library
 assert "NSFileCoordinator" in incoming and "startAccessingSecurityScopedResource" in incoming
-assert "DisclosureGroup(\"Advanced Settings\")" in settings
+assert "struct DeveloperSettingsView" in settings and "struct RuntimeBehaviorSettingsView" in settings
 assert "APPLE SPEECH · LIVE" in forgeview and "liveDictationCaptions" in forgeview
 assert "appleSpeechActive" in speech and "shouldReportPartialResults = true" in speech
 
@@ -1129,7 +1141,7 @@ assert '"permission": "network"' in source("scripts/native-capability-definition
 dictation = source("HTMLAppV3/ForgeDictation.swift")
 assert "NoteTakers" not in dictation and "ForgeOnlineTranscription" not in dictation
 assert "150_000_000" in dictation and "func endAppleInput()" in dictation
-assert 'Label("Alternative", systemImage: "mic").tag("whisper")' in source("HTMLAppV3/OnboardingSettings.swift")
+assert 'Text("Record & Transcribe").tag("whisper")' in source("HTMLAppV3/OnboardingSettings.swift")
 
 # Explicitly declining prevents review; an unanswered choice defaults to Yes.
 forge = source("HTMLAppV3/AIGenerationView.swift")

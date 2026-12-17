@@ -25,6 +25,8 @@ struct HTMLAppLiveActivityAttributes: ActivityAttributes {
         var timeFormat: String? = nil
         var pausedRemaining: Double? = nil
         var pausedElapsed: Double? = nil
+        /// Dynamic Island outline tint (compact/minimal keyline).
+        var keylineHex: String? = nil
     }
 
     var appID: String

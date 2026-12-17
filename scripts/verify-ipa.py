@@ -14,7 +14,8 @@ for archive in sys.argv[1:]:
             assert info['CFBundleIdentifier']==expected
             assert info['CFBundleShortVersionString']==expected_version, f"{bundle.name} version mismatch: {info.get('CFBundleShortVersionString')}"
             assert str(info['CFBundleVersion'])==expected_build, f"{bundle.name} build mismatch: {info.get('CFBundleVersion')}"
-            assert float(info['MinimumOSVersion'])<=16.0
+            # The app runs on iOS 15; the widget extension needs iOS 16 APIs.
+            assert float(info['MinimumOSVersion'])<=(16.0 if bundle.suffix=='.appex' else 15.0), f"{bundle.name} MinimumOSVersion {info['MinimumOSVersion']}"
             assert set(info['UIDeviceFamily'])=={1,2}
             binary=bundle/info['CFBundleExecutable']
             assert binary.is_file()

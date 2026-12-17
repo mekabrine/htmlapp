@@ -2,7 +2,7 @@
   "meta": {
     "schemaVersion": 1,
     "generated": "2026-11-07",
-    "note": "Hand-compiled. NOT live-verified. Run check-api-catalog.py to verify; terms, limits and CORS change. Entries with auth other than 'none' must go through a backend or a user-supplied key, never embedded in generated HTML.",
+    "note": "Hand-compiled. NOT live-verified. Run check-api-catalog.py to verify; terms, limits and CORS change. Entries with auth other than 'none' must use a user-supplied key, never embedded in generated HTML.",
     "categories": {
       "weather-geo": 23,
       "space-science": 11,
@@ -3747,7 +3747,7 @@
       "auth": "oauth",
       "cors": "yes",
       "method": "GET",
-      "rateLimit": "OAuth required, use backend",
+      "rateLimit": "OAuth required",
       "use": "Catalog search, playlists",
       "verified": {
         "result": "skipped",

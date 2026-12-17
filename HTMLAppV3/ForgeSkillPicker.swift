@@ -107,7 +107,7 @@ struct ForgeSkillPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 0) {
                 HStack {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
@@ -173,7 +173,7 @@ struct ForgeSkillPicker: View {
                     }
                 }
                 .listStyle(.insetGrouped)
-                .scrollDismissesKeyboard(.interactively)
+                .compatScrollDismissesKeyboard()
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Skills")
@@ -208,7 +208,7 @@ struct ForgeSkillPicker: View {
     }
 
     private var pasteSheet: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Paste the Markdown for your skill. Forge uses the heading or front matter as its name.")
                     .font(.footnote).foregroundStyle(.secondary)

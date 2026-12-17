@@ -32,7 +32,7 @@ if not compiler:
 source = (root/'HTMLAppV3/HTMLAppRuntimeBackend.swift').read_text().split('@MainActor',1)[0]
 resolver = (root/'HTMLAppV3/ForgeCapabilityResolver.swift').read_text()
 helper = resolver[resolver.index('    static func requiresBackend'):resolver.index('    static func infer')]
-contract = (root/'HTMLAppV3/ForgeBackendContract.swift').read_text()
+contract = (root/'HTMLAppV3/HTMLAppBackendFeature.swift').read_text() + '\n' + (root/'HTMLAppV3/ForgeBackendContract.swift').read_text()
 # Exercise both sides of the production gate without enabling it in the app.
 import re
 contract, count = re.subn(r'static let enabled = (false|true)', 'static let enabled = CommandLine.arguments.contains("--enabled")', contract, count=1)

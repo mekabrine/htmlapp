@@ -35,10 +35,10 @@ struct EditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section("Description") {
-                    TextField("Optional description", text: $summary, axis: .vertical).lineLimit(2...4)
+                    CompatMultilineTextField("Optional description", text: $summary, lines: 2...4)
                 }
                 Section {
                     TextEditor(text: $html)
@@ -61,7 +61,7 @@ struct EditorView: View {
                 }
             }
             .sheet(isPresented: $previewing) {
-                NavigationStack {
+                CompatNavigationStack {
                     HTMLWebView(html: html, appID: "PREVIEW")
                         .navigationTitle("Preview")
                         .navigationBarTitleDisplayMode(.inline)
@@ -108,6 +108,8 @@ struct WebRunner: View {
     @State private var awaitingEdit = false
     @State private var transcriptReview: String?
     @State private var spokenEdit = ""
+    @State private var htmlBeforeVoiceEdit: String?
+    @State private var savedEditToast: String?
     @StateObject private var runnerContext = ForgeScreenContext()
     @State private var spokenAttachments: [ForgeAttachment] = []
     @State private var recordingTask: Task<Void, Never>?
@@ -228,10 +230,40 @@ struct WebRunner: View {
                 editorPresentationTask?.cancel()
                 editDictation.cancel()
             }
-            .sheet(isPresented: $showingVoiceEditor, onDismiss: { spokenAttachments.removeAll() }) {
+            .sheet(isPresented: $showingVoiceEditor, onDismiss: {
+                spokenAttachments.removeAll()
+                if let before = htmlBeforeVoiceEdit, before != liveApp.html {
+                    withAnimation(HTMLAppMotion.bouncy) { savedEditToast = store.notice ?? "Edit saved" }
+                    store.notice = nil
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
+                htmlBeforeVoiceEdit = nil
+            }) {
                 AIGenerationView(existingApp: store.apps.first(where: { $0.id == app.id }) ?? app,
-                                 initialEdit: spokenEdit, initialAttachments: spokenAttachments, liveScreenContext: runnerContext)
+                                 initialEdit: spokenEdit, initialAttachments: spokenAttachments, liveScreenContext: runnerContext,
+                                 autoSaveEdits: true)
                     .environmentObject(store)
+            }
+            .overlay(alignment: .bottom) {
+                if let message = savedEditToast {
+                    HStack(spacing: 12) {
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        Text(message).font(.subheadline.weight(.semibold)).lineLimit(2)
+                        Button("Undo") { undoLastVoiceEdit() }
+                            .font(.subheadline.weight(.bold))
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .htmlGlassCapsule()
+                    .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
+                    .padding(.bottom, 24)
+                    .padding(.horizontal, 20)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .task(id: message) {
+                        do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
+                        withAnimation(HTMLAppMotion.fluid) { savedEditToast = nil }
+                    }
+                }
             }
             .forgeAttachments(attachmentSelection, dictation: editDictation) { words, items in
                 spokenAttachments = items
@@ -243,6 +275,13 @@ struct WebRunner: View {
             .htmlAppFirstUseToasts()
             .onAppear { HTMLAppFirstUseTips.show("open") }
 
+    }
+
+    private func undoLastVoiceEdit() {
+        let current = liveApp
+        withAnimation(HTMLAppMotion.fluid) { savedEditToast = nil }
+        guard let checkpoint = store.editHistory(for: current).last(where: { $0.note != "Before restore" }) else { return }
+        Task { await store.restoreAIEdit(current, checkpointID: checkpoint.id) }
     }
 
     private func isMicInside(_ translation: CGSize, in size: CGSize) -> Bool {
@@ -349,6 +388,7 @@ struct WebRunner: View {
         }
         awaitingEdit = false
         spokenEdit = words
+        htmlBeforeVoiceEdit = liveApp.html
         if reduceMicMotion {
             showingVoiceEditor = true
         } else {
@@ -378,9 +418,18 @@ enum HTMLAppResponsiveViewport {
         '*,*::before,*::after{box-sizing:border-box}',
         'img,video,canvas,svg{max-width:100%}',
         'input,select,textarea{font-size:max(16px,1rem)}',
-        '[data-htmlapp-glass]{background:rgba(255,255,255,.72);border:1px solid rgba(128,128,128,.32);border-radius:var(--htmlapp-glass-radius,20px);-webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);box-shadow:0 6px 22px rgba(0,0,0,.12)}',
-        '@media(prefers-color-scheme:dark){[data-htmlapp-glass]{background:rgba(32,32,36,.78)}}',
-        '@media(prefers-reduced-transparency:reduce){[data-htmlapp-glass]{background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}}',
+        '[data-htmlapp-glass]{position:relative;isolation:isolate;background:linear-gradient(135deg,rgba(255,255,255,.58),rgba(255,255,255,.26));border:.5px solid rgba(255,255,255,.6);border-radius:var(--htmlapp-glass-radius,22px);-webkit-backdrop-filter:blur(var(--htmlapp-glass-blur,24px)) saturate(1.8) brightness(1.04);backdrop-filter:blur(var(--htmlapp-glass-blur,24px)) saturate(1.8) brightness(1.04);box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 1px rgba(255,255,255,.14),0 10px 30px rgba(0,0,0,.14);transition:transform .38s cubic-bezier(.2,.9,.25,1.15),box-shadow .3s ease,background .3s ease}',
+        '[data-htmlapp-glass="pill"],[data-htmlapp-glass="button"]{border-radius:999px}',
+        '[data-htmlapp-glass="bar"]{border-radius:var(--htmlapp-glass-radius,26px)}',
+        '[data-htmlapp-glass="card"]{border-radius:var(--htmlapp-glass-radius,26px)}',
+        '[data-htmlapp-glass="sheet"]{border-radius:var(--htmlapp-glass-radius,30px) var(--htmlapp-glass-radius,30px) 0 0}',
+        '[data-htmlapp-glass="clear"]{background:linear-gradient(135deg,rgba(255,255,255,.22),rgba(255,255,255,.06));box-shadow:inset 0 1px 0 rgba(255,255,255,.55),0 6px 20px rgba(0,0,0,.10)}',
+        '[data-htmlapp-glass="tinted"]{background:linear-gradient(135deg,color-mix(in srgb,var(--htmlapp-glass-tint,#0a84ff) 55%,transparent),color-mix(in srgb,var(--htmlapp-glass-tint,#0a84ff) 30%,transparent));color:#fff}',
+        '[data-htmlapp-glass="button"],[data-htmlapp-glass-interactive]{cursor:pointer;-webkit-tap-highlight-color:transparent;touch-action:manipulation}',
+        '[data-htmlapp-glass="button"]:active,[data-htmlapp-glass-interactive]:active{transform:scale(.95);box-shadow:inset 0 1px 0 rgba(255,255,255,.85),0 4px 14px rgba(0,0,0,.12)}',
+        '@media(prefers-color-scheme:dark){[data-htmlapp-glass]{background:linear-gradient(135deg,rgba(70,70,78,.55),rgba(28,28,32,.42));border-color:rgba(255,255,255,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 1px rgba(255,255,255,.05),0 10px 30px rgba(0,0,0,.4)}[data-htmlapp-glass="clear"]{background:linear-gradient(135deg,rgba(255,255,255,.10),rgba(255,255,255,.02))}}',
+        '@media(prefers-reduced-transparency:reduce){[data-htmlapp-glass]{background:Canvas!important;-webkit-backdrop-filter:none;backdrop-filter:none}}',
+        '@media(prefers-reduced-motion:reduce){[data-htmlapp-glass]{transition:none}}',
         '[data-htmlapp-horizontal-scroll="true"]{overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}'
       ].join(' ');
       const enforce = () => {

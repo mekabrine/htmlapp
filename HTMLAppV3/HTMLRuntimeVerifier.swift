@@ -221,7 +221,7 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
             case "capabilities.list":
                 ok = true
                 value = [
-                    "methods": HTMLAppBridgeRegistry.methods,
+                    "methods": HTMLAppBridgeRegistry.methods.filter { HTMLAppBackendFeature.enabled || !$0.hasPrefix("backend.") },
                     "permissions": HTMLPermission.allCases.map { $0.rawValue },
                     "protocolVersion": HTMLAppBridgeRegistry.protocolVersion,
                     "qaMock": true, "nativeHardwareAvailable": false

@@ -187,7 +187,7 @@ struct HTMLAppOfflineForgeConsentView: View {
     @AppStorage("htmlapp.offlineForge.effort") private var effortRaw = HTMLAppOfflineEffort.balanced.rawValue
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     Label("You're offline", systemImage: "wifi.slash")

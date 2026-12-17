@@ -1,4 +1,11 @@
 import Foundation
+
+/// Style picking is paused: Forge now chooses a strong visual direction on its
+/// own, so asking people to pick a mockup first only slows creation down. All
+/// picker code is retained; flip this to bring the step back.
+enum ForgeStylePicking {
+    static let isEnabled = false
+}
 import SwiftUI
 import WebKit
 

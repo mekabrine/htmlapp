@@ -25,6 +25,7 @@ struct HTMLAppLiveActivityWidget: Widget {
             } minimal: {
                 region("minimal", context: context)
             }
+            .keylineTint(Color(htmlAppHex: context.state.keylineHex ?? context.state.accentHex))
             .widgetURL(activityURL(context.attributes))
         }
     }
@@ -33,6 +34,7 @@ struct HTMLAppLiveActivityWidget: Widget {
         VStack(alignment: .leading, spacing: 6) {
             if let node = context.state.presentation?[name], let snapshot = snapshot(context) {
                 HTMLAppWidgetElementView(node: node, snapshot: snapshot, date: Date())
+                    .environment(\.htmlAppWidgetAppID, context.attributes.appID)
             } else { fallback(name, context: context) }
             if name == "lockScreen" || name == "expandedBottom" {
                 HStack {

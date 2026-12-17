@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Serializable SwiftUI paths and shapes. Animation only follows a delivered
 /// content update; these views never start a loop or request repeated reloads.
@@ -133,5 +134,98 @@ struct HTMLAppPolyline: Shape {
             remaining -= length
         }
         return points.last ?? first
+    }
+}
+
+
+/// Order-status stepper and delivery-style track. Both are static layouts
+/// that re-render on each content update; a track can also follow
+/// snapshot.timeRange so its marker advances with native time progress.
+struct HTMLAppWidgetJourneyElement: View {
+    let node: HTMLAppWidgetElement
+    let snapshot: HTMLAppWidgetSnapshot
+    let accent: Color
+
+    private var fraction: Double { min(1, max(0, node.progress ?? snapshot.progress ?? 0)) }
+    private var lineWidth: CGFloat { CGFloat(node.lineWidth ?? 4) }
+
+    var body: some View {
+        if node.type == "stepper" { stepper } else { track }
+    }
+
+    private var stepper: some View {
+        let steps = node.steps ?? []
+        let current = min(max(node.currentStep ?? 0, 0), max(steps.count - 1, 0))
+        return VStack(spacing: 5) {
+            HStack(spacing: 0) {
+                ForEach(steps.indices, id: \.self) { index in
+                    Circle()
+                        .fill(index <= current ? accent : accent.opacity(0.22))
+                        .frame(width: index == current ? lineWidth * 3.2 : lineWidth * 2.4,
+                               height: index == current ? lineWidth * 3.2 : lineWidth * 2.4)
+                        .overlay(Circle().stroke(Color.white.opacity(index == current ? 0.9 : 0), lineWidth: 1.5))
+                    if index < steps.count - 1 {
+                        Capsule()
+                            .fill(index < current ? accent : accent.opacity(0.22))
+                            .frame(height: lineWidth)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 2) {
+                ForEach(steps.indices, id: \.self) { index in
+                    Text(steps[index])
+                        .font(.system(size: CGFloat(node.fontSize ?? 10), weight: index == current ? .bold : .regular))
+                        .opacity(index <= current ? 1 : 0.55)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, alignment: index == 0 ? .leading : index == steps.count - 1 ? .trailing : .center)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(node.accessibilityLabel ?? (steps.indices.contains(current) ? "Step \(current + 1) of \(steps.count): \(steps[current])" : "Progress"))
+    }
+
+    @ViewBuilder private var track: some View {
+        let marker = node.systemSymbol ?? snapshot.systemSymbol ?? "circle.fill"
+        let end = node.endSymbol
+        if let range = snapshot.nativeTimeInterval, node.progress == nil {
+            // Native time progress keeps moving while the app is suspended.
+            HStack(spacing: 6) {
+                symbol(marker)
+                ProgressView(timerInterval: range, countsDown: snapshot.countsDown) { EmptyView() } currentValueLabel: { EmptyView() }
+                    .progressViewStyle(.linear).tint(accent)
+                if let end { symbol(end) }
+            }
+        } else {
+            GeometryReader { proxy in
+                let endWidth: CGFloat = end == nil ? 0 : 22
+                let usable = max(1, proxy.size.width - endWidth - 18)
+                ZStack(alignment: .leading) {
+                    Capsule().fill(accent.opacity(0.22)).frame(height: lineWidth)
+                        .padding(.trailing, endWidth)
+                    Capsule().fill(accent).frame(width: max(lineWidth, usable * CGFloat(fraction) + 9), height: lineWidth)
+                    symbol(marker)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Color(htmlAppHex: node.backgroundHex ?? "#00000000")))
+                        .offset(x: usable * CGFloat(fraction))
+                    if let end {
+                        symbol(end).frame(width: endWidth).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
+                .frame(height: proxy.size.height)
+            }
+            .frame(height: CGFloat(node.height ?? 22))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(node.accessibilityLabel ?? "Progress")
+            .accessibilityValue(Text("\(Int((fraction * 100).rounded())) percent"))
+        }
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: UIImage(systemName: name) == nil ? "circle.fill" : name)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(accent)
     }
 }

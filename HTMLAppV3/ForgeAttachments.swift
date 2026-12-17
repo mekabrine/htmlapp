@@ -378,8 +378,7 @@ private struct ForgeAttachmentPresentation: ViewModifier {
                 onCancel()
                 reviewing = false
             }
-            .presentationDetents([.large])
-            .presentationDragIndicator(.hidden)
+            .compatPresentationDetents([.large], dragIndicatorHidden: true)
             .interactiveDismissDisabled()
         }
         .alert(dictation.micTestSucceeded == true ? "Mic test passed" : "Mic test failed",
@@ -407,7 +406,7 @@ private struct ForgeAttachmentReview: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 3)
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     Text("Your request").font(.headline)

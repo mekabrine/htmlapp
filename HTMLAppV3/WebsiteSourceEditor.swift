@@ -15,7 +15,7 @@ struct WebsiteSourceEditorView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section("Website URL") {
                     TextField("https://example.com", text: $url)
@@ -40,7 +40,7 @@ struct WebsiteSourceEditorView: View {
                 }
             }
             .sheet(isPresented: $previewing) {
-                NavigationStack {
+                CompatNavigationStack {
                     HTMLWebView(html: app.html, appID: app.id)
                         .navigationTitle("Downloaded Copy")
                         .navigationBarTitleDisplayMode(.inline)

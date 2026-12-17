@@ -29,7 +29,7 @@ enum ForgePublicAPICatalog {
         return """
         PUBLIC API CANDIDATES (not verified capabilities):
         Select only relevant providers. Check official docs, terms, attribution and current behavior. Examples are starting points, never guaranteed contracts. A health check cannot prove licensing or WKWebView CORS compatibility. Handle failures honestly.
-        Never embed provider secrets in HTML. Keyed services need backend-managed secrets or explicit user key entry stored with native secure storage. Never log/share keys. Native network.request only supports consented public HTTPS text/JSON without redirects, cookies or binary; it cannot replace WebSocket, tiles, images, OAuth or streaming transports. Respect provider policies and required caching even in network-first mode. Demo sources must be labeled demo. Never invent live results.
+        Never embed provider secrets in HTML. Keyed services need explicit user key entry stored with native secure storage. Never log/share keys. Native network.request only supports consented public HTTPS text/JSON without redirects, cookies or binary; it cannot replace WebSocket, tiles, images, OAuth or streaming transports. Respect provider policies and required caching even in network-first mode. Demo sources must be labeled demo. Never invent live results.
         \(candidates)
         """
     }

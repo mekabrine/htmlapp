@@ -37,9 +37,9 @@ struct ForgeDeveloperDiagnosticsView: View {
     var body: some View {
         List {
             Section("Installed build") {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
-                LabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")
-                LabeledContent("iOS", value: UIDevice.current.systemVersion)
+                CompatLabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?")
+                CompatLabeledContent("Build", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")
+                CompatLabeledContent("iOS", value: UIDevice.current.systemVersion)
                 Button {
                     UIPasteboard.general.string = diagnosticText
                     copied = true
@@ -54,7 +54,7 @@ struct ForgeDeveloperDiagnosticsView: View {
                 } label: {
                     Label("Last AI generation & edit logs", systemImage: "ladybug")
                 }
-                LabeledContent("Saved run logs", value: "\(AIDebugTraceStore.shared.history.count)")
+                CompatLabeledContent("Saved run logs", value: "\(AIDebugTraceStore.shared.history.count)")
                 Text("View past failed edits, exact stage timing, model responses and runtime QA errors. Logs are kept on this device and may include source code or private app descriptions; only share them intentionally.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -79,9 +79,9 @@ struct ForgeDeveloperDiagnosticsView: View {
             }
 
             Section("Native bridge") {
-                LabeledContent("Protocol version", value: "\(HTMLAppBridgeRegistry.protocolVersion)")
-                LabeledContent("Descriptor version", value: "\(HTMLAppBridgeRegistry.descriptorVersion)")
-                LabeledContent("Registered host methods", value: "\(HTMLAppBridgeRegistry.methods.count)")
+                CompatLabeledContent("Protocol version", value: "\(HTMLAppBridgeRegistry.protocolVersion)")
+                CompatLabeledContent("Descriptor version", value: "\(HTMLAppBridgeRegistry.descriptorVersion)")
+                CompatLabeledContent("Registered host methods", value: "\(HTMLAppBridgeRegistry.methods.count)")
                 Text("A registered method is not proof of entitlement, hardware support or user permission. Installed saved apps must feature-detect and request access.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -89,10 +89,10 @@ struct ForgeDeveloperDiagnosticsView: View {
 
             Section("Selected app manifest") {
                 if let manifest = selectedManifest {
-                    LabeledContent("Manifest version", value: "\(manifest.manifestVersion)")
-                    LabeledContent("Screens", value: "\(manifest.screens.count)")
-                    LabeledContent("Native methods", value: "\(manifest.nativeCapabilities.count)")
-                    LabeledContent("Stored data collections", value: "\(manifest.databaseCollections.count)")
+                    CompatLabeledContent("Manifest version", value: "\(manifest.manifestVersion)")
+                    CompatLabeledContent("Screens", value: "\(manifest.screens.count)")
+                    CompatLabeledContent("Native methods", value: "\(manifest.nativeCapabilities.count)")
+                    CompatLabeledContent("Stored data collections", value: "\(manifest.databaseCollections.count)")
                     if !manifest.permissions.isEmpty {
                         Text("Permission requirements: " + manifest.permissions.joined(separator: ", "))
                             .font(.subheadline)
@@ -119,8 +119,8 @@ struct ForgeDeveloperDiagnosticsView: View {
             }
 
             Section("Widget storage") {
-                LabeledContent("App Group", value: HTMLAppSharedContainer.appGroupID)
-                LabeledContent("Storage", value: HTMLAppSharedContainer.appGroupAvailable ? "Accessible" : "Unavailable")
+                CompatLabeledContent("App Group", value: HTMLAppSharedContainer.appGroupID)
+                CompatLabeledContent("Storage", value: HTMLAppSharedContainer.appGroupAvailable ? "Accessible" : "Unavailable")
                 if !HTMLAppSharedContainer.appGroupAvailable {
                     Text("iOS code cannot grant missing App Group signing entitlements. Re-sign the main app and extension with an authorized common App Group.")
                         .font(.caption)

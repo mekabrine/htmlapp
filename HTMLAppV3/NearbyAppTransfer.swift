@@ -16,6 +16,9 @@ struct NearbyOffer: Identifiable {
     let sender: String
     let names: [String]
     let preview: UIImage?
+    /// Cross-device app identities. Lets the receiver offer to update apps it
+    /// already has instead of installing duplicates. Empty from older senders.
+    var lineageIDs: [String] = []
 
     var title: String { names.count == 1 ? names[0] : "\(names.count) apps" }
 }
@@ -34,6 +37,9 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
     private struct OfferPacket: Codable {
         let names: [String]
         let preview: Data?
+        /// Added in 1.10: lineage IDs, parallel to `names`. Optional so older
+        /// versions on either side keep working.
+        var ids: [String]? = nil
     }
 
     @Published private(set) var devices: [NearbyDevice] = []
@@ -46,6 +52,11 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
     @Published var status = ""
     @Published var receiverScreenVisible = false
     @Published var isSaving = false
+    /// 0...1 while app bytes are moving; nil otherwise.
+    @Published private(set) var transferProgress: Double?
+    /// The receiver chose "Update" for apps it already has.
+    @Published private(set) var updateExistingOnImport = false
+    private var progressObservation: NSKeyValueObservation?
 
     private let motion = NearbyDeviceOrientation()
     private let token = UUID().uuidString.lowercased()
@@ -153,13 +164,14 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
         startAdvertising()
     }
 
-    func invite(_ device: NearbyDevice, names: [String], preview: Data?) {
+    func invite(_ device: NearbyDevice, names: [String], lineageIDs: [String] = [], preview: Data?) {
         guard let browser, session == nil, devices.contains(where: { $0.id == device.id }) else {
             status = "That device is no longer nearby. Choose a device again."
             return
         }
         let packet = OfferPacket(names: names.prefix(30).map { Self.clippedName($0, maxBytes: 180, fallback: "HTML app") },
-                                 preview: preview.flatMap { $0.count <= Self.maxPreviewBytes ? $0 : nil })
+                                 preview: preview.flatMap { $0.count <= Self.maxPreviewBytes ? $0 : nil },
+                                 ids: lineageIDs.isEmpty ? nil : Array(lineageIDs.prefix(30).map { String($0.prefix(80)) }))
         guard !packet.names.isEmpty, let bytes = try? JSONEncoder().encode(packet) else { return }
         let session = connect(local: browser.myPeerID, remote: device.id)
         outgoingOffer = bytes
@@ -201,13 +213,29 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
         if !preserveReceipt { recipientConfirmed = false }
         transferActive = false
         sendingBusy = false
+        progressObservation = nil
+        transferProgress = nil
         if let outbound { try? FileManager.default.removeItem(at: outbound) }
         outbound = nil
     }
 
-    func answer(_ accept: Bool) {
+    private func track(_ progress: Progress?) {
+        progressObservation = nil
+        guard let progress else { transferProgress = nil; return }
+        transferProgress = 0
+        progressObservation = progress.observe(\.fractionCompleted, options: [.new]) { [weak self] progress, _ in
+            let fraction = progress.fractionCompleted
+            DispatchQueue.main.async {
+                guard let self, self.transferProgress != nil else { return }
+                self.transferProgress = min(1, max(0, fraction))
+            }
+        }
+    }
+
+    func answer(_ accept: Bool, updateExisting: Bool = false) {
         guard offer != nil, let session, let peer else { return }
         offer = nil
+        updateExistingOnImport = accept && updateExisting
         authorizedInbound = accept
         if accept { setInboundTicket((session, peer, false)) }
         do {
@@ -234,12 +262,14 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
         sendingBusy = true
         status = "Sending app without saved data…"
         expire(session, after: 120, message: "The transfer timed out.") { $0.sendingBusy }
-        session.sendResource(at: url, withName: Self.archiveName, toPeer: peer) { [weak self, weak session] error in
+        let progress = session.sendResource(at: url, withName: Self.archiveName, toPeer: peer) { [weak self, weak session] error in
             DispatchQueue.main.async {
                 guard let self, let session, self.session === session else { return }
                 try? FileManager.default.removeItem(at: url)
                 self.outbound = nil
                 self.sendingBusy = false
+                self.progressObservation = nil
+                self.transferProgress = nil
                 if self.recipientConfirmed { return }
                 if let error {
                     self.resetSession()
@@ -250,6 +280,7 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
                 }
             }
         }
+        track(progress)
     }
 
     func failSending(_ message: String) {
@@ -264,7 +295,9 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
         if let received { try? FileManager.default.removeItem(at: received) }
         received = nil
         isSaving = false
+        updateExistingOnImport = false
         status = message
+        UINotificationFeedbackGenerator().notificationOccurred(success ? .success : .error)
         if let session {
             expire(session, after: 1, message: message) { _ in true }
         }
@@ -342,6 +375,7 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
                 case Self.importReceipt where self.acceptedByReceiver:
                     self.recipientConfirmed = true
                     self.status = "The other device saved your app!"
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
                 default: break
                 }
                 return
@@ -352,7 +386,10 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
                   let packet = try? JSONDecoder().decode(OfferPacket.self, from: data),
                   (1...30).contains(packet.names.count) else { return }
             let names = packet.names.map { Self.clippedName($0, maxBytes: 180, fallback: "HTML app") }
-            self.offer = NearbyOffer(sender: peerID.displayName, names: names, preview: Self.decodePreview(packet.preview))
+            let ids = (packet.ids ?? []).prefix(30).filter { !$0.isEmpty && $0.count <= 80 }
+            self.offer = NearbyOffer(sender: peerID.displayName, names: names, preview: Self.decodePreview(packet.preview),
+                                     lineageIDs: Array(ids))
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             self.expire(session, after: 50, message: "The nearby offer expired.") { $0.offer != nil }
         }
     }
@@ -396,6 +433,8 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
         DispatchQueue.main.async {
             guard self.session === session, self.peer == peerID, self.authorizedInbound else { return }
             self.incomingResource = true
+            self.status = "Receiving app…"
+            self.track(progress)
             self.expire(session, after: 120, message: "The transfer timed out.") {
                 $0.received == nil && $0.authorizedInbound
             }
@@ -418,6 +457,8 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
                     return
                 }
                 self.authorizedInbound = false
+                self.progressObservation = nil
+                self.transferProgress = nil
                 self.received = destination
             }
         } catch {
@@ -433,62 +474,132 @@ final class NearbyAppTransfer: NSObject, ObservableObject, MCSessionDelegate,
 
 private struct NearbyOfferPopup: View {
     let offer: NearbyOffer
-    let answer: (Bool) -> Void
+    /// Names of apps on this device that the offer would update.
+    let existingNames: [String]
+    let answer: (Bool, Bool) -> Void
+    @State private var shown = false
+
+    private var updatesAll: Bool { !existingNames.isEmpty && existingNames.count == offer.names.count }
 
     var body: some View {
         ZStack {
-            Rectangle().fill(.black.opacity(0.5)).ignoresSafeArea()
-            ViewThatFits(in: .vertical) {
+            Rectangle().fill(.black.opacity(shown ? 0.45 : 0)).ignoresSafeArea()
+                .onTapGesture {}
+            CompatViewThatFits(in: .vertical) {
                 card
+            } compact: {
                 ScrollView { card }
             }
             .frame(maxWidth: 420)
             .padding(20)
+            .scaleEffect(shown ? 1 : 0.88)
+            .opacity(shown ? 1 : 0)
         }
         .accessibilityElement(children: .contain)
+        .onAppear {
+            withAnimation(HTMLAppMotion.reduceMotion ? nil : HTMLAppMotion.bouncy) { shown = true }
+        }
+    }
+
+    private func respond(_ accept: Bool, update: Bool) {
+        withAnimation(HTMLAppMotion.reduceMotion ? nil : HTMLAppMotion.snappy) { shown = false }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (HTMLAppMotion.reduceMotion ? 0 : 0.18)) {
+            answer(accept, update)
+        }
     }
 
     private var card: some View {
         VStack(spacing: 16) {
-            Text("\(offer.sender) would like to send you \(offer.title).")
-                .font(.title3.bold())
-                .multilineTextAlignment(.center)
-            if let image = offer.preview {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 260)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("Preview of \(offer.names[0])")
-                if offer.names.count > 1 {
-                    Text("Preview of \(offer.names[0])")
-                        .font(.caption)
+            ZStack(alignment: .bottomTrailing) {
+                if let image = offer.preview {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                        .accessibilityLabel("Preview of \(offer.names[0])")
+                } else {
+                    Image(systemName: "app.dashed")
+                        .font(.system(size: 54))
                         .foregroundStyle(.secondary)
+                        .frame(width: 120, height: 120)
                 }
-            } else {
-                Label("Preview unavailable", systemImage: "photo")
+                if !existingNames.isEmpty {
+                    Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
+                        .font(.system(size: 34))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Color.accentColor)
+                        .offset(x: 10, y: 10)
+                        .accessibilityHidden(true)
+                }
+            }
+            VStack(spacing: 6) {
+                Text(offer.sender.uppercased())
+                    .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
+                    .kerning(0.6)
+                Text(headline)
+                    .font(.title3.bold())
+                    .multilineTextAlignment(.center)
+                if offer.names.count > 1 {
+                    Text(offer.names.joined(separator: ", "))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                        .multilineTextAlignment(.center)
+                }
             }
-            if offer.names.count > 1 {
-                Text(offer.names.joined(separator: ", "))
+            if !existingNames.isEmpty {
+                Label(updatesAll
+                      ? "You already have \(existingNames.count == 1 ? "this app" : "these apps"). Updating keeps your data, folder and permissions."
+                      : "\(existingNames.count) of these apps are already in your Library.",
+                      systemImage: "info.circle")
                     .font(.footnote)
-                    .lineLimit(3)
+                    .multilineTextAlignment(.leading)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
-            Text("The sender supplied this preview. Receive apps only from devices you recognize.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            HStack(spacing: 12) {
-                Button("Decline", role: .cancel) { answer(false) }
-                    .buttonStyle(.bordered)
-                Button("Receive") { answer(true) }
-                    .buttonStyle(.borderedProminent)
+            VStack(spacing: 10) {
+                if !existingNames.isEmpty {
+                    Button { respond(true, update: true) } label: {
+                        Label(updatesAll ? "Update" : "Update & Add New", systemImage: "arrow.triangle.2.circlepath")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .htmlGlassButtonStyle(prominent: true)
+                    Button { respond(true, update: false) } label: {
+                        Label("Install as a Copy", systemImage: "plus.square.on.square")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .htmlGlassButtonStyle()
+                } else {
+                    Button { respond(true, update: false) } label: {
+                        Label("Receive", systemImage: "arrow.down.circle.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .htmlGlassButtonStyle(prominent: true)
+                }
+                Button("Decline", role: .cancel) { respond(false, update: false) }
+                    .font(.subheadline.weight(.medium))
+                    .padding(.top, 2)
             }
             .controlSize(.large)
+            Text("Only receive apps from devices you recognize. Saved data is never sent.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(20)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+        .padding(22)
+        .htmlGlassCard(cornerRadius: 30)
+    }
+
+    private var headline: String {
+        if updatesAll {
+            return existingNames.count == 1 ? "Update \(existingNames[0])?" : "Update \(existingNames.count) apps?"
+        }
+        return "Wants to send you \(offer.title)"
     }
 }
 
@@ -506,17 +617,31 @@ struct NearbyLibraryReceiver: ViewModifier {
             }
             .overlay {
                 if let offer = transfer.offer, !transfer.receiverScreenVisible {
-                    NearbyOfferPopup(offer: offer, answer: transfer.answer)
+                    NearbyOfferPopup(offer: offer,
+                                     existingNames: store.existingApps(matchingLineage: offer.lineageIDs).values.map(\.name).sorted(),
+                                     answer: { accept, update in transfer.answer(accept, updateExisting: update) })
                 }
             }
+            .overlay(alignment: .top) {
+                if let progress = transfer.transferProgress, !transfer.receiverScreenVisible {
+                    NearbyProgressPill(title: "Receiving", progress: progress)
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(HTMLAppMotion.fluid, value: transfer.transferProgress != nil)
             .onChange(of: transfer.received) { url in
                 guard let url, !transfer.isSaving else { return }
                 transfer.isSaving = true
+                let update = transfer.updateExistingOnImport
                 Task { @MainActor in
                     do {
-                        try store.importPortablePackage(from: url, replaceExisting: false, includePersonalData: false)
-                        transfer.finishImport(success: true, message: "App saved to Library!")
-                        store.notice = "Nearby transfer saved to your Library."
+                        let result = try store.importPortablePackage(from: url, replaceExisting: false,
+                                                                     includePersonalData: false,
+                                                                     updateMatchingApps: update)
+                        let message = result.updated > 0 && result.installed == 0
+                            ? "Updated in your Library!" : "App saved to Library!"
+                        transfer.finishImport(success: true, message: message)
                     } catch {
                         let message = "Couldn’t save the received app: \(error.localizedDescription)"
                         transfer.finishImport(success: false, message: message)
@@ -524,6 +649,61 @@ struct NearbyLibraryReceiver: ViewModifier {
                     }
                 }
             }
+    }
+}
+
+/// Compact glass progress capsule for app bytes moving between devices.
+struct NearbyProgressPill: View {
+    let title: String
+    let progress: Double
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .foregroundStyle(.tint)
+            Text(title).font(.subheadline.weight(.semibold))
+            ProgressView(value: progress)
+                .frame(width: 90)
+            Text("\(Int((progress * 100).rounded()))%")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .compatNumericTransition()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .htmlGlassCapsule()
+        .animation(HTMLAppMotion.snappy, value: progress)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Animated "looking for devices" radar.
+private struct NearbyRadar: View {
+    @State private var expand = false
+
+    var body: some View {
+        ZStack {
+            ForEach(0..<3, id: \.self) { ring in
+                Circle()
+                    .stroke(Color.accentColor.opacity(0.35), lineWidth: 1.5)
+                    .scaleEffect(expand ? 1 : 0.2)
+                    .opacity(expand ? 0 : 0.9)
+                    .animation(.easeOut(duration: 2.4).repeatForever(autoreverses: false).delay(Double(ring) * 0.8),
+                               value: expand)
+            }
+            Image(systemName: "dot.radiowaves.left.and.right")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 58, height: 58)
+                .background(Circle().fill(Color.accentColor))
+                .shadow(color: Color.accentColor.opacity(0.4), radius: 10, y: 4)
+        }
+        .frame(width: 150, height: 150)
+        .onAppear {
+            guard !HTMLAppMotion.reduceMotion else { return }
+            expand = true
+        }
+        .accessibilityHidden(true)
     }
 }
 
@@ -547,29 +727,46 @@ struct NearbyAppTransferView: View {
             if sending {
                 senderContent
             } else {
-                Section("Receive nearby") {
-                    Label("Ready to receive in the Library", systemImage: "dot.radiowaves.left.and.right")
-                    Text("Keep HTMLApp open in the Library. Incoming offers appear here and in the Library.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                    if transfer.isSaving { ProgressView("Saving to your Library…") }
+                Section {
+                    VStack(spacing: 12) {
+                        NearbyRadar()
+                        Text("Ready to receive").font(.headline)
+                        Text("Keep HTMLApp open. Offers from nearby devices appear here and in the Library. If you already have an app, you can update it instead of getting a copy.")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        if transfer.isSaving { ProgressView("Saving to your Library…") }
+                        if let progress = transfer.transferProgress {
+                            NearbyProgressPill(title: "Receiving", progress: progress)
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
                 }
             }
             if !transfer.status.isEmpty {
-                Section { Text(transfer.status).foregroundStyle(.secondary) }
+                Section {
+                    Label(transfer.status, systemImage: statusSymbol)
+                        .foregroundStyle(.secondary)
+                        .id(transfer.status)
+                        .transition(.opacity)
+                }
             }
             Section {
                 Button {
                     deviceName = NearbyAppTransfer.displayName
                     editingName = true
                 } label: {
-                    LabeledContent("Your device name", value: NearbyAppTransfer.displayName)
+                    CompatLabeledContent("Your device name", value: NearbyAppTransfer.displayName)
                 }
                 .disabled(transfer.transferActive || chosenDevice != nil)
             } footer: {
-                Text("If iOS supplies a generic name like iPhone, you can enter the name from Settings → General → About → Name. It’s used only for Nearby Transfer.")
+                Text("If iOS supplies a generic name like iPhone, enter the name from Settings › General › About › Name. It’s used only for Nearby Transfer.")
             }
         }
-        .navigationTitle(sending ? "Choose Nearby Device" : "Nearby Transfer")
+        .listStyle(.insetGrouped)
+        .animation(HTMLAppMotion.fluid, value: transfer.devices.map(\.token))
+        .animation(HTMLAppMotion.fluid, value: transfer.status)
+        .animation(HTMLAppMotion.fluid, value: transfer.transferProgress != nil)
+        .navigationTitle(sending ? "Send Nearby" : "Nearby Transfer")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Nearby device name", isPresented: $editingName) {
             TextField("Device name", text: $deviceName)
@@ -584,7 +781,9 @@ struct NearbyAppTransferView: View {
         .accessibilityHidden(!sending && transfer.offer != nil)
         .overlay {
             if !sending, let offer = transfer.offer {
-                NearbyOfferPopup(offer: offer, answer: transfer.answer)
+                NearbyOfferPopup(offer: offer,
+                                 existingNames: store.existingApps(matchingLineage: offer.lineageIDs).values.map(\.name).sorted(),
+                                 answer: { accept, update in transfer.answer(accept, updateExisting: update) })
             }
         }
         .onAppear {
@@ -612,15 +811,46 @@ struct NearbyAppTransferView: View {
             for appID in sentAppIDs {
                 ForgeConversationLog.append(appID, kind: "share", text: "Nearby recipient confirmed importing this app.")
             }
-            dismiss()
+            // Let the success state register before closing.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { dismiss() }
         }
+    }
+
+    private var statusSymbol: String {
+        if transfer.recipientConfirmed { return "checkmark.circle.fill" }
+        if transfer.status.lowercased().contains("fail") || transfer.status.lowercased().contains("declined") { return "exclamationmark.triangle" }
+        return "info.circle"
     }
 
     @ViewBuilder
     private var senderContent: some View {
         Section {
-            if transfer.devices.isEmpty && transfer.status == "Looking for nearby devices…" {
-                ProgressView("Looking for nearby devices…")
+            if !previewApps.isEmpty || !appIDs.isEmpty {
+                let apps = store.orderedApps.filter { appIDs.contains($0.id) }
+                HStack(spacing: -10) {
+                    ForEach(apps.prefix(5)) { app in
+                        AppIconView(app: app, size: 44)
+                            .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).stroke(Color(uiColor: .systemBackground), lineWidth: 2))
+                    }
+                    Spacer(minLength: 16)
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(apps.count == 1 ? apps.first?.name ?? "" : "\(apps.count) apps").font(.headline).lineLimit(1)
+                        Text("Code and icon only — no saved data").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        Section {
+            if transfer.devices.isEmpty {
+                VStack(spacing: 10) {
+                    NearbyRadar()
+                    Text("Looking for nearby devices…").font(.subheadline.weight(.medium))
+                    Text("On the other device, open HTMLApp. Its Library is ready to receive.")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
             }
             ForEach(transfer.devices) { device in
                 Button {
@@ -628,22 +858,33 @@ struct NearbyAppTransferView: View {
                 } label: {
                     HStack(spacing: 14) {
                         Image(systemName: device.isTablet ? "ipad" : "iphone")
-                            .font(.system(size: 24))
+                            .font(.system(size: 22, weight: .medium))
+                            .foregroundStyle(.white)
                             .rotationEffect(.degrees(Double(device.turn) * 90))
-                            .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: device.turn)
-                            .frame(width: 40, height: 42)
+                            .animation(reduceMotion ? nil : HTMLAppMotion.bouncy, value: device.turn)
+                            .frame(width: 44, height: 44)
+                            .background(LinearGradient(colors: [.blue, .cyan], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             .accessibilityLabel(device.isTablet ? "iPad" : "iPhone")
-                        Text(device.name)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(device.name).foregroundStyle(.primary)
+                            Text(chosenDevice?.id == device.id ? "Preparing…" : "Tap to send")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
                         Spacer()
                         if chosenDevice?.id == device.id { ProgressView() }
+                        else { Image(systemName: "paperplane.fill").foregroundStyle(.tint) }
                     }
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(HTMLPressableButtonStyle(scale: 0.97))
                 .disabled(chosenDevice != nil || transfer.transferActive)
+                .transition(.htmlRise)
             }
         } header: {
             Text("Devices with HTMLApp open")
         } footer: {
-            Text("The other device can stay in its Library. It will see the app preview and choose whether to receive it.")
+            Text("The other device sees a preview and chooses to receive it — or to update its copy if it already has this app.")
         }
 
         if let device = chosenDevice, let app = previewApps.first {
@@ -651,7 +892,8 @@ struct NearbyAppTransferView: View {
                 NearbyAppPreview(html: HTMLAppRuntimeBackend.sharedHTML(app.html, localID: app.id)) { data in
                     guard chosenDevice?.id == device.id else { return }
                     chosenDevice = nil
-                    transfer.invite(device, names: previewApps.map(\.name), preview: data)
+                    transfer.invite(device, names: previewApps.map(\.name),
+                                    lineageIDs: previewApps.map(\.lineageID), preview: data)
                 }
                 .id(device.id)
                 .frame(width: 220, height: 220)
@@ -661,7 +903,16 @@ struct NearbyAppTransferView: View {
                 ProgressView("Preparing offer for \(device.name)…")
             }
         } else if transfer.transferActive {
-            Section { ProgressView(transfer.sendingBusy ? "Sending app…" : "Waiting for the receiving device…") }
+            Section {
+                if let progress = transfer.transferProgress {
+                    NearbyProgressPill(title: "Sending", progress: progress)
+                        .frame(maxWidth: .infinity)
+                } else if transfer.recipientConfirmed {
+                    Label("Delivered", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                } else {
+                    ProgressView(transfer.sendingBusy ? "Sending app…" : "Waiting for the receiving device…")
+                }
+            }
         }
     }
 
@@ -672,6 +923,7 @@ struct NearbyAppTransferView: View {
             transfer.status = apps.isEmpty ? "These apps are no longer in your Library." : "Select 30 apps or fewer to send together."
             return
         }
+        UISelectionFeedbackGenerator().selectionChanged()
         previewApps = apps
         chosenDevice = device
     }

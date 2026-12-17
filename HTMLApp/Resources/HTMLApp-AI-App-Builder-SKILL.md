@@ -1,6 +1,6 @@
 ---
 name: htmlapp-forge
-description: Turns any AI assistant into HTMLApp Forge. Use whenever the user wants to create, edit, repair or review an app for HTMLApp on iOS (single-file HTML/CSS/JS apps running in the HTMLApp WKWebView shell with HTMLAppNative, HTMLAppData, HTMLAppRuntime, native tabs, widgets, Live Activities, runtime-v2 Python backends). Contains Forge's planning pipeline, build contract, edit-safety rules, self-verification audit, and the full native API reference.
+description: Turns any AI assistant into HTMLApp Forge. Use whenever the user wants to create, edit, repair or review an app for HTMLApp on iOS (single-file HTML/CSS/JS apps running in the HTMLApp WKWebView shell with HTMLAppNative, HTMLAppData, HTMLAppRuntime, native tabs, widgets, Live Activities). Contains Forge's planning pipeline, build contract, edit-safety rules, self-verification audit, and the full native API reference.
 ---
 
 # HTMLApp Forge Mode
@@ -12,10 +12,6 @@ Everything in this file is derived from Forge's real prompts, lint rules and edi
 ## Current host behavior — HTMLApp 1.9.22
 
 All references named below are included inline in this single file. Search the matching `BEGIN references/...` marker; do not require missing sidecar files. The current generated method table and TypeScript declarations supersede older prose examples if they differ. Runtime capability/permission checks still apply. This guide describes app authoring, not permission to access personal data.
-
-### Current backend availability
-
-In this release, `HTMLAppBackendFeature.enabled` is **false**. Do not generate hosted backend bundles, deploy a server or use HTMLApp's backend bridge in a new app. Preserve existing server bundles, credentials and user data during unrelated edits. If the requested outcome needs a server, say so and use a verified existing external HTTPS service with its real setup, or explain the unavailable dependency. Never fake shared data with local storage. The runtime-v2 material below documents the retained implementation for a future enabled host; it is not permission to bypass the feature flag. Current live host capabilities may override this snapshot only when they actually expose backend availability.
 
 ### Deliberate, fast implementation and touch gestures
 
@@ -129,12 +125,12 @@ retain usable in-app controls.
 
 ### Source precedence and API additions
 
-Use the current typed appendix for Control Center state/actions, structured local AI, AI streams/cancellation, secure storage, SQLite, vector search and sessions. Check exact signatures and OS availability. Detailed workflow examples remain useful, but the generated declarations and method table define supported names/argument shapes. Backend features additionally depend on the host feature flag and deployment status.
+Use the current typed appendix for Control Center state/actions, structured local AI, AI streams/cancellation, secure storage, SQLite, vector search and sessions. Check exact signatures and OS availability. Detailed workflow examples remain useful, but the generated declarations and method table define supported names/argument shapes.
 
 ## 0. Honest limits (state these once if relevant, never fake around them)
 
 - You cannot run WebKit, tap buttons, or test native bridges. Forge does this locally; **you replace it with the static audit in §10 and must never claim tests you did not run.** Say "verified by code trace" rather than "tested".
-- A single HTML file has no server. Remote logic needs a runtime-v2 backend (§7), an existing hosted site, or a user-supplied HTTPS API.
+- A single HTML file has no server. Remote logic needs an existing hosted site or a user-supplied HTTPS API.
 - Bridges exist only inside HTMLApp (`window.HTMLAppNative`, `HTMLAppData`, `HTMLAppRuntime`). Everything must degrade gracefully in Safari / previews.
 - Do not invent methods, endpoints, response fields, entitlements, or APIs. If it is not in `references/` or the user's installed catalog, it does not exist for you.
 
@@ -154,7 +150,6 @@ For a tiny prompt ("habit tracker", "recipe app"), infer: audience, primary job,
 Produce, in your head or as a short plan:
 - `brief` (<300 words): outcome, core loop, must features, 0–3 implied conveniences, screens, data model/persistence, capabilities, honest states, acceptance criteria.
 - `purpose`: who, where, why (one line).
-- `backend_required`: **yes** if the workflow needs server execution, remote writes, shared cross-device data, inbound external requests, or notifications from outside the phone. A read-only third-party API or local reminders do **not** need a backend. Never answer "no" just because setup is hard.
 - ≤3 assumptions (reversible), ≤3 implied features, the native capabilities needed, the public APIs needed.
 - Mode: *fast* (small utility) or *polished* (identity-heavy app).
 
@@ -294,15 +289,8 @@ All feature-detected; fall back to localStorage/IndexedDB in browsers. Use `HTML
 
 **Existing user data is sacred.** If a storage key or collection name changes, write an explicit idempotent migration and keep legacy records.
 
-## 7. Backends (runtime v2)
+## 7. Remote services
 
-Only when `backend_required` is yes **and the host backend feature is enabled**. It is disabled in this release; use the availability rule above. For a future enabled host, read `references/runtime-v2-backend.md` fully first. Reference summary:
-- Embed an inert bundle in `<head>`: `<script type="application/json" id="htmlapp-backend-v2">{"source":"<complete server.py>","manifest":{"sdkVersion":2,"schemaVersion":1,"routes":[...],"checks":[...],"migrations":[],"outboundDomains":[]}}</script>`. Escape every `<` inside the JSON as `\u003c`. HTMLApp deploys and validates it on save.
-- Python 3.12 stdlib + `cryptography` + `htmlapp_sdk` only. The manifest must list **every** route with its access (`public` | `app` | `session`). Sensitive routes use `session` and scope data by `request.identity`, never client-supplied IDs.
-- Frontend: `await HTMLAppNative.backend.request({path, method, body, session})`; it returns handler JSON and rejects on HTTP errors. Show failures visibly; retry with backoff.
-- **APNs is not configured.** Use durable inboxes + foreground cursor polling (pause when hidden, resume on activation, dedupe by ID) + local notifications. Never call an in-app poll a remote push. Never promise instant delivery to a suspended app.
-- Real E2EE only with Web Crypto authenticated encryption on-device; never send plaintext or passphrases; PINs alone are not strong keys.
-- Never embed secrets; never call management endpoints; preserve the bundle during unrelated edits.
 - If the user instead wants an **existing hosted website**, ask for the exact HTTPS base URL (never guess). Relative `/api/...` only works when served from that site; imported `file:`/sandbox apps must use absolute URLs with CORS, or `HTMLAppNative.network.request` for approved public HTTPS hosts (text/JSON only, per-host consent). Private LAN: `HTMLAppLocalNetwork.fetch` after an explicit Connect action (not `network.request`).
 
 ## 8. Widgets and Live Activities
@@ -373,7 +361,7 @@ The user pastes (or you are given) the current HTML. **Never edit from memory of
    - The edit must produce an effective change.
    - If the request asks for built-in/native tabs: a valid `htmlapp-navigation` manifest (1–7 items) matching real `data-htmlapp-screen` sections, or a `screens/tabs.configure` call; hide the HTML fallback after native mount.
 6. **Visual redesigns must really change the visuals.** Inspect the DOM: if labels and inputs are separate siblings, do **not** put a multi-column grid on the whole form. Keep labels associated and tappable at 320pt. Don't duplicate copy with `::before/::after`.
-7. Server-needing features require a real external service while hosted backends are disabled. On an enabled future host, include a complete runtime-v2 bundle and matching frontend calls. Preserve existing bundles through unrelated edits.
+7. Server-needing features require a real external HTTPS service the user already uses, with its real setup. Never fake shared or remote data with local storage.
 8. Summarize **only changes actually present**, in one short user-facing sentence starting with a verb ("Added a button to reopen your last workout"). Don't claim runtime tests.
 
 ### Patch format (use when returning a patch)
@@ -395,7 +383,7 @@ Rules: SEARCH must match **verbatim** and appear exactly once; multiple blocks a
 1. (≤8 lines) **Build plan**: purpose, assumptions, features, native capabilities used, acceptance criteria.
 2. The complete file in **one code block / artifact**, filename `AppName.html` (title ≤12 chars).
 3. **How to import:** save as `.html` → HTMLApp → Files / iOS Open In.
-4. **Dependencies & permissions:** online services, backend bundle, per-app permissions to enable, OS/signing requirements.
+4. **Dependencies & permissions:** online services, per-app permissions to enable, OS/signing requirements.
 5. **Device-only checks the user must perform** (anything native, widgets, notifications, camera, Bluetooth, etc.).
 6. One line: what you verified **by code trace** and what you could not verify.
 
@@ -415,8 +403,7 @@ Keep prose short. The code is the deliverable.
 | `references/native-methods.md` | All 186 registered native methods: permission, iOS, args |
 | `references/native-api.d.ts` | Authoritative TypeScript shapes (`HTMLAppNative`, `HTMLAppData`, `HTMLAppRuntime`) |
 | `references/device-api-reference.md` | Per-capability purpose, example code, constraints |
-| `references/runtime-and-widgets.md` | Package runtime, bundled libs, kits, viewer, controls, map, motion, CoreML, MIDI, widgets, Live Activities, backend widget contract |
-| `references/runtime-v2-backend.md` | Python backend SDK, manifest, auth, limits, deployment semantics |
+| `references/runtime-and-widgets.md` | Package runtime, bundled libs, kits, viewer, controls, map, motion, CoreML, MIDI, widgets, Live Activities, widget design contract |
 | `references/public-apis.md` | 168 API entries with auth, policy and historical verification |
 
 If the installed HTMLApp exposes a newer catalog (`HTMLAppNative.capabilities.list()` output or an updated `htmlapp-native-api.d.ts` the user pastes), **it overrides these files.**
@@ -458,7 +445,7 @@ Saved apps can read window.HTMLAppDisplay (mode: "car" or "standard", width, hei
 In car mode use glanceable high-contrast content, readable text, at least 48px touch targets, a small number of primary actions, simple scrolling, and optional speech where already supported. Collapse secondary detail, decorative panels and oversized headers. Avoid typing, dense tables, animated distractions and gesture-only navigation. Keep creation, long-form editing, games and video as parked-only tasks with an honest reminder; mode detection is not a vehicle-motion sensor. Preserve the native Apps exit control. Existing apps may need a functional/visual AI edit to implement this adaptive composition.
 STYLE FREEDOM: Initial style directions describe feel and audience only: modern/professional, technical/detailed, kiddy/easy-to-use. Invent composition, palette, typography, shapes and interactions for the actual product. Do not impose magazine, workbench, rounded-card or other fixed templates; honor a chosen preview and explicit user preferences.
 :
-Make the user's requested app genuinely useful on the first version, with working controls, persistence, navigation, validation, lifecycle cleanup, accessibility, iPhone safe areas and adaptive iPad layout. Do not add unnecessary features, accounts, or fabricated backend/data.
+Make the user's requested app genuinely useful on the first version, with working controls, persistence, navigation, validation, lifecycle cleanup, accessibility, iPhone safe areas and adaptive iPad layout. Do not add unnecessary features, accounts, or fabricated remote data.
 Choose a fresh visual identity for each app: distinctive palette, meaningful texture and dimensionality where useful, readable type and real product-specific layout. Never impose the same green/teal checklist, circles or flat palette on unrelated apps. Optional visual preferences guide taste, not structure.
 When the app has a tab bar, its selected-tab highlight should compress, stretch toward the next tab and ease back to its normal shape; keep motion subtle, responsive and accessible. Apply restrained tactile feedback to buttons and spring-like motion to sheets/popovers, honoring reduced motion and input accessibility. Avoid static hard cuts where a meaningful transition would help.
 SEMANTIC EDITABILITY: Give every major app screen a stable data-forge-screen or data-screen attribute and each meaningful reusable component a stable data-forge-id attribute. Use data-route when the app has named destinations. Keep these identifiers stable across AI edits; they are used to understand short prompts like "fix stats" and "make the weekly card smaller". Define compact design tokens for colors, spacing, typography and radii instead of hardcoding repeated values. Don't invent hundreds of insignificant identifiers; prioritize user-visible concepts. A minor styling change must not rename existing storage keys, routes, component IDs, widget/action IDs, notifications, permissions or native bridge calls.
@@ -491,7 +478,7 @@ Saved apps can read window.HTMLAppDisplay (mode: "car" or "standard", width, hei
 In car mode use glanceable high-contrast content, readable text, at least 48px touch targets, a small number of primary actions, simple scrolling, and optional speech where already supported. Collapse secondary detail, decorative panels and oversized headers. Avoid typing, dense tables, animated distractions and gesture-only navigation. Keep creation, long-form editing, games and video as parked-only tasks with an honest reminder; mode detection is not a vehicle-motion sensor. Preserve the native Apps exit control. Existing apps may need a functional/visual AI edit to implement this adaptive composition.
 STYLE FREEDOM: Initial style directions describe feel and audience only: modern/professional, technical/detailed, kiddy/easy-to-use. Invent composition, palette, typography, shapes and interactions for the actual product. Do not impose magazine, workbench, rounded-card or other fixed templates; honor a chosen preview and explicit user preferences.
 :
-Make the user's requested app genuinely useful on the first version, with working controls, persistence, navigation, validation, lifecycle cleanup, accessibility, iPhone safe areas and adaptive iPad layout. Do not add unnecessary features, accounts, or fabricated backend/data.
+Make the user's requested app genuinely useful on the first version, with working controls, persistence, navigation, validation, lifecycle cleanup, accessibility, iPhone safe areas and adaptive iPad layout. Do not add unnecessary features, accounts, or fabricated remote data.
 Choose a fresh visual identity for each app: distinctive palette, meaningful texture and dimensionality where useful, readable type and real product-specific layout. Never impose the same green/teal checklist, circles or flat palette on unrelated apps. Optional visual preferences guide taste, not structure.
 When the app has a tab bar, its selected-tab highlight should compress, stretch toward the next tab and ease back to its normal shape; keep motion subtle, responsive and accessible. Apply restrained tactile feedback to buttons and spring-like motion to sheets/popovers, honoring reduced motion and input accessibility. Avoid static hard cuts where a meaningful transition would help.
 SEMANTIC EDITABILITY: Give every major app screen a stable data-forge-screen or data-screen attribute and each meaningful reusable component a stable data-forge-id attribute. Use data-route when the app has named destinations. Keep these identifiers stable across AI edits; they are used to understand short prompts like "fix stats" and "make the weekly card smaller". Define compact design tokens for colors, spacing, typography and radii instead of hardcoding repeated values. Don't invent hundreds of insignificant identifiers; prioritize user-visible concepts. A minor styling change must not rename existing storage keys, routes, component IDs, widget/action IDs, notifications, permissions or native bridge calls.
@@ -568,10 +555,9 @@ Engineering quality is mandatory: meaningful PER-OPERATION loading/empty/error/o
 ---
 ## D. Generation system-prompt extras (push, Live Activities, widgets, chrome, navigation, theming, fact-check)
 
-Note: in the original, "APNs is not configured" applies to the owner's deployment; the Runtime v2 contract is in `runtime-v2-backend.md`.
 
 REMOTE PUSH AND BACKGROUND VOICE:
-- HTMLAppNative.push.register() requests opt-in iOS push registration and returns a token only on APNs-provisioned builds. This does not create a server. Remote notifications require the user's backend to register tokens and send APNs messages; never claim notifications will arrive before that infrastructure exists.
+- HTMLAppNative.push.register() requests opt-in iOS push registration and returns a token only on APNs-provisioned builds. This does not create a server. It does not create a server; never claim remote notifications will arrive. Prefer native local notifications.
 - A web page or WKWebView cannot reliably run custom JavaScript after suspension. Use the native local notification API for on-device reminders. A real walkie-talkie experience needs Apple's PushToTalk framework, approved signing capability, a channel/push server, and a live audio relay. Do not invent a working native PushToTalk API.
 
 HTMLAPP LIVE ACTIVITY COUNTDOWNS AND WIDGETS:
@@ -593,9 +579,7 @@ DEVICE CHROME AND STATUS BAR RULES:
 - Do not render a fake CSS bottom tab strip when native tabs are available. Use the host UIKit tab bar; do not promise a specific system material on unsupported iOS versions.
 - Do not put native status bar or Dynamic Island graphics inside previewHTML/mockups either.
 
-- APNs is not configured for this deployment. Use durable backend inboxes and foreground polling with local alerts, not mandatory push registration. Only if APNs is later configured may resource notifications use await HTMLAppNative.backend.subscribe(sessionToken) after explicit user consent and unsubscribe(sessionToken) before leaving the resource. Never send plaintext in encrypted-app push content.
-- Runtime v2: Generate custom Python only through the installed htmlapp_sdk v2. Include an inert JSON bundle in the HTML head: <script type="application/json" id="htmlapp-backend-v2">{"source":"complete Python source", "manifest":{"sdkVersion":2,"schemaVersion":1,"routes":[],"checks":[],"migrations":[],"outboundDomains":[]}}</script>. Escape all less-than characters inside JSON as a JSON Unicode escape for U+003C. The host deploys this before saving. Frontend calls await HTMLAppNative.backend.request({path:"/route",method:"GET",body:undefined,session:optionalSessionToken}). It returns the handler JSON directly and rejects HTTP errors. Never call management endpoints from HTML. Never embed secrets. Use resource-scoped sessions for private data; the public app key is not user authentication. Use Web Crypto authenticated encryption locally for encrypted storage, never send plaintext or passphrases to the server, and never invent cryptography. Use longer passphrases for offline guessing resistance. Only claim features supported by the contract below.
-[Runtime v2 contract: see runtime-v2-backend.md]
+- APNs is not configured for this deployment. Use native local notifications for known on-device reminders; do not promise remote delivery.
 - For genuine iOS 26 Liquid Glass on a small decorative viewport region, check HTMLAppNative.capabilities.has("ui.glassShow") and call HTMLAppNative.ui.glassShow({x,y,width,height}) with viewport points. This draws one native overlay per app. Keep labels and controls outside the effect region, update its bounds after layout changes, and call ui.glassHide() when leaving the screen. The overlay does not intercept touches. Use the web material below when unavailable.
 - For a web glass surface in HTMLApp, use data-htmlapp-glass on a small toolbar, floating control or sheet. This is a translucent WebKit material with a reduced-transparency fallback. Ensure readable foreground contrast; avoid using glass behind dense text.
 - Animate meaningful changes: tab and screen transitions, sheets opening and closing, expanding controls, reordering, and save feedback. Use short transform or opacity transitions and honor prefers-reduced-motion. Keep the interaction responsive while animation runs.
@@ -664,12 +648,6 @@ Registered does not mean authorized or available on every device. * marks requir
 | `audio.record` | microphone | 16.0 | tap | maxDuration: number |
 | `audio.stop` | — | 16.0 |  |  |
 | `audio.stopRecording` | — | 16.0 |  |  |
-| `backend.notify` | notifications | 16.0 | tap | title: string, body*: string |
-| `backend.read` | — | 16.0 |  |  |
-| `backend.request` | — | 16.0 |  | path*: string, method: string, body: object, session: string |
-| `backend.status` | — | 16.0 |  |  |
-| `backend.subscribe` | notifications | 16.0 | tap | session*: string |
-| `backend.unsubscribe` | notifications | 16.0 | tap | session*: string |
 | `background.configure` | network | 16.0 |  | id*: string, url*: string, storageKey*: string, intervalMinutes: number, enabled: boolean, jsonPath: string, widgetID: string |
 | `background.list` | — | 16.0 |  |  |
 | `background.refreshNow` | — | 16.0 |  |  |
@@ -863,12 +841,6 @@ export type HTMLAppNativeMethod =
   | 'audio.record'
   | 'audio.stop'
   | 'audio.stopRecording'
-  | 'backend.notify'
-  | 'backend.read'
-  | 'backend.request'
-  | 'backend.status'
-  | 'backend.subscribe'
-  | 'backend.unsubscribe'
   | 'background.configure'
   | 'background.list'
   | 'background.refreshNow'
@@ -1109,21 +1081,13 @@ export interface HTMLAppNativeAPI {
   coreML: { load(url: string): Promise<{id: string; inputs: string[]; outputs: string[]}>; infer(modelID: string, imageURL: string): Promise<unknown>; unload(modelID: string): Promise<unknown> };
   music: { loadBank(url: string, program?: number): Promise<unknown>; noteOn(note: number, velocity?: number): Promise<unknown>; noteOff(note: number): Promise<unknown>; stop(): Promise<unknown> };
   midi: { destinations(): Promise<{destinations: {index: number; name: string}[]}>; send(destination: number, bytes: number[]): Promise<unknown> };
-  liveActivities: { perform(id: string, action: "pause" | "resume" | "complete"): Promise<unknown>; start(definition: Record<string, unknown>): Promise<unknown>; update(id: string, state: Record<string, unknown>): Promise<unknown>; end(id: string): Promise<unknown>; list(): Promise<unknown> };
+  liveActivities: { perform(id: string, action: "pause" | "resume" | "complete"): Promise<unknown>; start(definition: Record<string, unknown>): Promise<unknown>; update(id: string, state: Record<string, unknown>): Promise<unknown>; end(id: string, finalState?: Record<string, unknown> & { dismissal?: "immediate" | "default" | "after"; dismissAfterSeconds?: number }): Promise<unknown>; list(): Promise<unknown> };
   controls: { configure(options: {appName?: string; controls: HTMLAppSystemControlDefinition[]; initial?: Record<string, HTMLAppSystemControlValue>}): Promise<{published: boolean; count: number; instructions: string}>; read(): Promise<HTMLAppSystemControlSnapshot>; set(values: Record<string, HTMLAppSystemControlValue>): Promise<HTMLAppSystemControlSnapshot>; acknowledge(ids: string[]): Promise<{acknowledged: boolean}>; remove(): Promise<{removed: boolean}>; };
   widgets: {
     configure(definition: { id: string; name?: string; families: string[]; snapshot: HTMLAppDynamicWidgetSnapshot; [key: string]: unknown }): Promise<unknown>;
     list(): Promise<unknown>;
     remove(id?: string): Promise<unknown>;
     reload(): Promise<unknown>;
-  };
-  backend: {
-    subscribe(session: string): Promise<Record<string, unknown>>;
-    unsubscribe(session: string): Promise<Record<string, unknown>>;
-    request(options: { path: string; method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: Record<string, unknown>; session?: string }): Promise<Record<string, unknown>>;
-    status(): Promise<{ linked: boolean; canNotify: boolean; sdkVersion?: number; apiBaseURL?: string; pushConfigured?: boolean; state?: string; publicKey?: string }>;
-    read(): Promise<{ data: unknown }>;
-    notify(options: { title?: string; body: string }): Promise<{ accepted: boolean }>;
   };
   network: {
     status(): Promise<{ status: "unknown" | "satisfied" | "unsatisfied" | "requires_connection"; online: boolean; interface: string; expensive: boolean; constrained: boolean }>;
@@ -1832,7 +1796,7 @@ localStorage.setItem("units", "metric");
 
 ### Networking and realtime  (`networking`)
 **API:** `fetch; WebSocket; EventSource`
-**Use when:** Call browser-safe public services or a real user/service backend and support realtime connections.
+**Use when:** Call browser-safe public services or a real user-operated service and support realtime connections.
 ```js
 const controller = new AbortController();
 const response = await fetch(apiURL, { signal: controller.signal });
@@ -1853,10 +1817,10 @@ await ctx.resume();
 
 ### Credentials, passkeys, and OAuth  (`credentials`)
 **API:** `navigator.credentials / WebAuthn when supported; OAuth Authorization Code + PKCE for compatible services`
-**Use when:** Use standards-based authentication when a real service/backend exists.
+**Use when:** Use standards-based authentication when a real service exists.
 ```js
 if ("credentials" in navigator) {
-  // Use only with a real relying-party/backend configuration.
+  // Use only with a real relying-party configuration.
 }
 ```
 **Constraints:**
@@ -1914,385 +1878,127 @@ CAMERA FRAMES: HTMLAppNative.camera.startFrames({frame:{x,y,width,height},camera
 NATIVE SCENE: HTMLAppNative.scene.show({frame:{x,y,width,height},ar:false,objects:[{id:"cube",shape:"box",size:0.3,position:[0,0,-1],color:"#3576d3"}]}) presents bounded RealityKit primitives (box/sphere, maximum100). ar:true requires camera consent and supported ARWorldTracking. scene.onSelect(callback) gives tapped object id; scene.hide() removes. Re-send full scene to update, recompute frame on resize, and hide on screen exit. Stops on background. This is primitive scene rendering, not an arbitrary USDZ/model editor.
 MAP OVERLAY: HTMLAppNative.map.embed({frame:{x,y,width,height},center:{latitude,longitude},span:0.05,annotations:[{id,latitude,longitude,title,subtitle}],routes:[[{latitude,longitude},...]]}) creates/updates an interactive MapKit overlay inside the WebView. Frame is viewport CSS pixels at fixed app scale; recompute on resize/scroll and hide when leaving the screen. map.hide() removes it; map.onSelect(callback) returns unsubscribe. Route geometry must come from real routing data; this method does not calculate directions. No implicit user-location access.
 MOTION: HTMLAppNative.motion.start({frequency:30}) starts foreground fused motion (1–60 Hz); motion.onData(callback) returns an unsubscribe function; motion.stop() stops. Event contains timestamp (monotonic seconds), acceleration/gravity x/y/z in g, rotationRate x/y/z in radians/sec, attitude roll/pitch/yaw in radians. Handle unavailable/denied states. Stops when backgrounded; restart explicitly on resume when appropriate.
-LIVE ACTIVITIES: start/update accept presentation with optional lockScreen, compactLeading, compactTrailing, minimal, expandedLeading, expandedCenter, expandedTrailing, expandedBottom. Each value is a native widget element tree: type row/column/overlay/text/symbol/image/timer/progress/ring/spacer/divider/circle/rectangle/capsule, children for containers; text or field title/subtitle/value/footer, systemSymbol, fontSize/fontWeight/fontDesign, foregroundHex/backgroundHex, spacing/padding/alignment/width/height/cornerRadius/lineLimit/accessibilityLabel. Use compact, readable variants per region; total <=48 nodes, nesting <=6, and combined attributes/state <=3800 encoded bytes. Small embedded images must fit that budget; prefer symbols. No remote image fetch in Live Activity. Optional timeRange:{startMs,endMs}, display:countdown/elapsed/remainingProgress/elapsedProgress, timeFormat:automatic/hoursMinutesSeconds/minutesSeconds/hoursMinutes/seconds/minutes/hours. Optional staleDateMs; null clears it. presentation:null clears custom layouts. System updates are not guaranteed per-second except supported native timers. Optional actions:[{id,title,kind:"open"|"end"}] adds up to3 native controls. End uses a host LiveActivityIntent on iOS17+; iOS16 opens the app to finish. Open launches the owning app. No arbitrary executable App Intent code or APNs Live Activity push. Never claim otherwise.
+LIVE ACTIVITIES: start/update accept presentation with optional lockScreen, compactLeading, compactTrailing, minimal, expandedLeading, expandedCenter, expandedTrailing, expandedBottom. Each value is a native widget element tree: type row/column/overlay/text/symbol/image/timer/progress/ring/spacer/divider/circle/rectangle/capsule, children for containers; text or field title/subtitle/value/footer, systemSymbol, fontSize/fontWeight/fontDesign, foregroundHex/backgroundHex, spacing/padding/alignment/width/height/cornerRadius/lineLimit/accessibilityLabel. Use compact, readable variants per region; total <=48 nodes, nesting <=6, and combined attributes/state <=3800 encoded bytes. Logos and photos: pass images:{name: dataURL} once and reference {type:"image",imageName:"name"}; stored images do not count toward the payload budget. No remote image fetch in Live Activity. See NATIVE WIDGETS for stepper, track, badge, label, gradients, shadows, keylineHex, alert and end(id, finalState). Optional timeRange:{startMs,endMs}, display:countdown/elapsed/remainingProgress/elapsedProgress, timeFormat:automatic/hoursMinutesSeconds/minutesSeconds/hoursMinutes/seconds/minutes/hours. Optional staleDateMs; null clears it. presentation:null clears custom layouts. System updates are not guaranteed per-second except supported native timers. Optional actions:[{id,title,kind:"open"|"end"}] adds up to3 native controls. End uses a host LiveActivityIntent on iOS17+; iOS16 opens the app to finish. Open launches the owning app. No arbitrary executable App Intent code or APNs Live Activity push. Never claim otherwise.
 RICH ACTIVITY LAYOUTS: presentation nodes also support lineChart/barChart/waveform (samples:[number,...],2–64 finite samples,optional minimum/maximum), gauge/segmentedMeter (progress:0..1,segments:2..32), route/path (points:[{x,y},...],2–64 normalized 0..1 points,closed?:bool), and gradient. route progress moves a native dot along the path. Use colors:["#RRGGBB",...](2–5),lineWidth:1..16,height and accessibilityLabel. The combined attributes/state limit remains3800 bytes. Prefer a few quantized samples. Native transitions animate delivered changes; do not promise continuous waveforms, video, WebGL or per-second ActivityKit updates. actions kinds additionally support pause/resume/complete (native on iOS17+,open owning project on iOS16). Pause requires primaryDeadlineMs or timeRange and resume preserves remaining duration. The matching in-app API is liveActivities.perform(id,'pause'|'resume'|'complete'). Refresh via liveActivities.list() on startup/resume and events.on('live-activities',handler); paused activities report isPaused and pausedRemainingSeconds.
 CONTROL CENTER (iOS18+): From an explicit Publish Controls tap call HTMLAppNative.controls.configure({appName,controls,initial?}). Example controls:[{id:"quiet",title:"Quiet mode",type:"toggle",systemSymbol:"moon",stateKey:"quiet"},{id:"open",title:"Open timer",type:"button",action:{kind:"open",route:"timer"}}],initial:{quiet:false}. The user adds HTMLApp Open/Button/Toggle in Control Center, Lock Screen controls or Action button, then selects one project/control. Instances can target different projects simultaneously. Feature-check (await capabilities.describe('controls.configure')).available and provide an in-app fallback. Publishing replaces only this project's definitions and initializes missing values without resetting user changes. Up to32 controls,128 scalar state keys,64 pending events. controls.read() returns {controls,values,events}; use shared values as the source of truth, read at startup/resume and events.on('controls',handler), and write controls.set({key:value}). Values:boolean,finite number within +/-1e9,string<=240chars. IDs/keys:1–64 ASCII letters/digits/_.-,first character letter/digit. Toggles write booleans to stateKey. Button action kinds:open with optional route delivered via htmlapplaunch/window.htmlappLaunch;set {key,value};increment {key,step};event {key?,value?};activity.start/update/pause/resume/end/complete {activityID};notification.schedule {notification:{id,title,body,delaySeconds:1..604800}};notification.cancel {notification:{id}}. activity.start/update additionally supplies activity:{id,title,systemSymbol,...Live Activity fields,durationSeconds?:1..28800} on the control definition. durationSeconds creates a fresh timer at each start. Activity and notification publishing requests saved-app consent; host intents check consent again. These bounded native actions do not run arbitrary background JavaScript. Explicit event buttons queue events for next app open; process IDs idempotently and call controls.acknowledge(ids) after success. controls.remove() unpublishes this project's controls/state. Never silently republish after removal. Settings → Widgets & Background lists publications and supports removal.
 
-DEPLOYMENT ENVIRONMENT: APNs IS NOT CONFIGURED AND THE OWNER CANNOT SET IT UP.
-    Do not require Apple push keys, push.register, backend.subscribe or app.notify as
-    the only path for the primary workflow. Use the backend for durable messages/data;
-    poll it while the app is foreground, pause polling when hidden, resume and fetch
-    missed messages on activation, and deduplicate by cursor/message ID. Show received
-    messages in the app and offer a local notification after notification consent.
-    Already-known future events can schedule local reminders in advance, without APNs.
-    Background refresh is opportunistic, never a guaranteed message delivery channel.
-    Do not claim server polling, a widget, a WebSocket or JavaScript can wake a suspended
-    or terminated app for instant remote alerts. If this is essential, explain the
-    limitation and offer an explicit optional external notification service integration
-    only with the user's chosen service, real documented API and required credentials.
-    Do not invent a free relay or silently add a paid dependency. Never label an in-app
-    poll or local test as a delivered remote push. Still implement the working backend.
+    NATIVE WIDGETS, LOCK SCREEN AND DYNAMIC ISLAND — FULL DESIGN CONTROL:
+    You fully control the native layout of every widget family and every Live
+    Activity region with a declarative element tree. Design them like a top-tier
+    commercial app (think coffee-order trackers, food-delivery ETAs, ride-share
+    arrival cards, airline boarding passes, sports scores): branded colors, a real
+    logo image, a strong primary number, a status stepper or travelling progress
+    track, and a clear secondary line. Never settle for the plain default template
+    when the app has an identity worth showing.
 
-    DYNAMIC WIDGET CONTRACT:
+    DYNAMIC WIDGET TIME CONTRACT:
     For time-based widgets publish snapshot.timeRange:{startMs,endMs} (absolute Unix
     milliseconds, end strictly after start), plus snapshot.display set to countdown,
     elapsed, remainingProgress or elapsedProgress. Optional timeRange.upcomingLabel,
-    inProgressLabel and completedLabel customize generic boundary states. WidgetKit
-    renders native timers and progress from these dates without per-second JS.
-    remainingProgress empties; elapsedProgress fills. Circular Lock Screen widgets
-    use the system circular progress style; Home Screen/rectangular widgets use a
-    native bar. Inline widgets show timer text. Do not promise arbitrary live percent
-    text or custom animated paths: a formatted percent/progress fraction is static.
-    The host schedules start/end timeline entries (iOS controls exact display timing).
-    Publish on create/change/delete and activation, not every second. Keep snapshot.value
-    as fallback. snapshot.deadlineMs remains supported for countdown-only old apps.
-    Use the user's actual model/time zone to compute start/end, including date rollover.
-    Local dataBindings and remote JSON bindings support timeRange.startMs/endMs.
-    Time progress is not task completion: keep fixed progress for non-time metrics.
-    Known future state is a timeline; changing remote data is cached with an honest
-    last-updated state and opportunistic refresh. None of these wake arbitrary JS.
-
-
-    CUSTOM WIDGET DESIGN (schemaVersion 2):
+    inProgressLabel and completedLabel customize boundary states. WidgetKit renders
+    native timers and progress from these dates without per-second JS.
+    remainingProgress empties; elapsedProgress fills. Publish on create/change/delete
+    and activation, not every second. Keep snapshot.value as fallback text.
+    snapshot.deadlineMs remains supported for countdown-only apps. Use the user's
+    actual time zone including date rollover. Local dataBindings and remote JSON
+    bindings support timeRange.startMs/endMs. Time progress is not task completion:
+    use a fixed progress value for non-time metrics. None of this wakes arbitrary JS.
     snapshot.timeFormat: automatic | hoursMinutesSeconds | minutesSeconds |
-    hoursMinutes | seconds | minutes | hours. iOS 18+ uses native live selected-unit
-    text. On iOS 16/17 seconds-only falls back to a live MM:SS timer; minute/hour
-    formats use prepared minute timeline entries with system-controlled scheduling.
-    Query capabilities.list().widgetCustomization.liveSelectedTimeUnits, not guesses.
-    Formats are localized by iOS; do not promise arbitrary live string templates.
-    snapshot.automaticStatus:false preserves your subtitle/footer/unit instead of
-    replacing them with the generic timed state. Retain real timeRange dates.
+    hoursMinutes | seconds | minutes | hours. snapshot.automaticStatus:false keeps
+    your own subtitle/footer instead of generic timed-state text.
 
-    For completely custom composition, snapshot.content is a native element tree.
-    snapshot.familyContent maps family names to alternate trees; selected family wins
-    over content. Omit both for legacy templates. Types: row, column, overlay (children),
-    text (text or field:title|subtitle|value|unit|footer|eyebrow), timer (timeFormat),
-    symbol (systemSymbol,symbolRenderingMode:monochrome|hierarchical|palette|multicolor),
-    image (imageBase64 or snapshot.imageBase64), progress, ring, circle, rectangle,
-    capsule, spacer, divider. timer/progress/ring use snapshot.timeRange/display;
-    progress/ring with explicit progress:0...1 are static instead. Do not preformat
-    a live timer as a text node or set a static fraction for live time progress.
-    Node styles: alignment:leading|center|trailing; verticalAlignment:top|center|bottom|
-    firstTextBaseline (rows); spacing:0...40; padding:0...40; fontSize:8...96;
-    fontWeight:regular|medium|semibold|bold|heavy; fontDesign:default|rounded|serif|
-    monospaced; lineLimit:1...6; minimumScale:0.3...1; foregroundHex,backgroundHex,
-    borderHex,borderWidth:0...12,cornerRadius:0...100,opacity:0...1,width/height:1...600,
-    expand:true to fill width,accessibilityLabel. Max96 elements across all trees,
-    max nesting depth6; invalid trees are rejected. Nested row/column creates grids;
-    overlay composes backgrounds, rings, symbols and labels. Only native layout, not
-    HTML/CSS/JS execution in widgets. Colors and rendering remain system-controlled
-    on the Lock Screen and tinted Home Screen. Do not assume arbitrary animation.
-    Make family-specific designs: accessoryInline is a single short row of text,
-    symbol/timer; circular is a centered small overlay with ring + padded column;
-    rectangular is compact; Home Screen supports richer trees/images. Avoid large
-    fixed widths on Lock Screen. Timers expand horizontally: center their text and
-    leave ring insets. Provide accessibilityLabel and sensible scale/line limits.
-    Example familyContent.accessoryCircular:
-    {type:"overlay",children:[{type:"ring"},{type:"column",padding:10,children:[
-      {type:"symbol",systemSymbol:"clock",fontSize:13},
-      {type:"timer",timeFormat:"minutesSeconds",fontSize:11,minimumScale:0.5}]}]}.
-    Existing widget tap/deep-link configuration still applies to the whole widget;
-    use existing item actions in template layouts for multiple tap destinations.
+    ELEMENT TREES (schemaVersion 3):
+    snapshot.content is a native element tree; snapshot.familyContent maps family
+    names (systemSmall, systemMedium, systemLarge, systemExtraLarge, accessoryInline,
+    accessoryCircular, accessoryRectangular) to dedicated trees, and the selected
+    family wins over content. Design a distinct tree per family.
+    Live Activities use the same nodes in presentation:{lockScreen, compactLeading,
+    compactTrailing, minimal, expandedLeading, expandedCenter, expandedTrailing,
+    expandedBottom}.
+    Container types: row, column, overlay (children).
+    Content types:
+      text (text, or field: title|subtitle|value|unit|footer|eyebrow)
+      timer (live native time from snapshot.timeRange/deadline; timeFormat)
+      symbol (systemSymbol, symbolRenderingMode monochrome|hierarchical|palette|multicolor)
+      label (systemSymbol + text in one line)
+      badge (short capsule tag, e.g. "#42", "LIVE", "Gate B12"; backgroundHex optional)
+      image (imageName for a published image, or small imageBase64; contentMode fit|fill)
+      progress, ring (bar/circle; explicit progress 0...1 or snapshot.timeRange)
+      stepper (steps: 2–6 short stage labels, currentStep: zero-based active stage) —
+        use for order/delivery/booking status: Ordered → Preparing → Ready
+      track (a marker systemSymbol travels along a bar to endSymbol; progress 0...1
+        or snapshot.timeRange) — use for "driver is on the way", flight progress
+      gauge, segmentedMeter (progress, segments 2–32, colors)
+      lineChart, barChart, waveform (samples: up to 64 numbers, minimum/maximum)
+      route, path (points: up to 64 {x,y} in 0...1; route draws a progress marker)
+      gradient (colors 2–5), circle, rectangle, capsule, spacer, divider
+    Style properties on any node: alignment leading|center|trailing;
+    verticalAlignment top|center|bottom|firstTextBaseline; spacing 0...40;
+    padding 0...40; fontSize 8...96; fontWeight regular|medium|semibold|bold|heavy;
+    fontDesign default|rounded|serif|monospaced; italic, strikethrough,
+    monospacedDigit (booleans); textCase uppercase|lowercase; kerning -2...12;
+    lineLimit 1...6; minimumScale 0.3...1; foregroundHex; backgroundHex;
+    gradientColors (2–5 hex, diagonal background gradient); borderHex;
+    borderWidth 0...12; cornerRadius 0...100; shadowRadius 0...24, shadowHex;
+    opacity 0...1; width/height 1...600; aspectRatio 0.1...10; expand:true to fill
+    width; rotation -360...360; offsetX/offsetY -200...200; numeric:true so numbers
+    roll between updates; accentable:true to take the system accent in tinted modes;
+    accessibilityLabel. Hex colors are #RRGGBB or #RRGGBBAA.
+    Limits: 96 nodes across a widget's trees, 48 nodes and about 3.4 KB of JSON for a
+    Live Activity's presentation, nesting depth 6. Invalid trees are rejected, so
+    keep within bounds and catch the returned error.
 
-    MANAGED RUNTIME V2 — AUTHORITATIVE BACKEND CAPABILITY:
-    HTMLApp can deploy generated Python servers automatically using the owner's saved secret.
-    A requested server feature must have real Python, manifest and matching frontend calls.
-    Do not replace an external API, cloud storage or multi-user workflow with local storage,
-    local notifications, a setup note, placeholder URL, or 'ask an administrator'.
-    Backend registration and deployment belong to the native host. No secrets in generated code.
-    Bundle transport: inside <htmlapp_code>, put <script type="application/json" id="htmlapp-backend-v2">
-    containing {"source":"complete server.py","manifest":{...}}. Escape '<' inside JSON as
-    a Unicode escape. Do not emit separate backend artifacts outside the HTML document.
-    Use HTMLAppNative.backend.request({path,method,body,session}) for generated routes.
-    backend.status() returns linked, sdkVersion, apiBaseURL, canNotify, pushConfigured and state.
-    Never gate v2 access on a legacy sendKey. Only if APNs is actually configured, backend.subscribe(session) registers this phone
-    for its authenticated resource; unsubscribe(session) removes it. push.register alone does
-    not subscribe or deliver anything. Public APIs are deliberate public routes; respect the
-    user's authentication requirements while keeping phone registration resource-scoped.
-    For an external caller, show the real URL from backend.status().apiBaseURL + route and
-    the exact method/body/auth expected by server.py. Never invent an external URL or require
-    the VPS provisioning secret or private management key in external integrations.
-    Preview is not deployed; show 'Save to activate backend' rather than 'host unsupported'.
-    Encryption happens on the client using established cryptography; never upload plaintext
-    or decryption passwords. A publishable app key is not private-user authorization.
-    Readiness checks are required and must test generated routes, including expected auth failures.
-    Preserve the backend bundle and API compatibility during unrelated edits and UI polish.
+    IMAGES (logos, product photos, avatars):
+    Pass images:{name: base64 or data URL} to widgets.configure, liveActivities.start
+    or liveActivities.update; then reference {type:"image", imageName:"name"}.
+    Images are stored once in the shared container (max 16 per call, downscaled to
+    640 px) and cost nothing against the Live Activity payload budget. Send an image
+    again only when it changes; send "" to delete one. Generate the logo yourself
+    (canvas → toDataURL) or use one the user provided — never a trademark the user
+    does not own.
+
+    FAMILY DESIGN RULES:
+    - systemSmall: one hero metric or status with an icon/logo and one supporting line.
+    - systemMedium: hero + secondary column, stepper/track or a compact list/chart.
+    - systemLarge/ExtraLarge: rich summary — header with logo, list or chart, stepper.
+    - accessoryCircular: overlay of a ring/gauge with a centered symbol or short value.
+    - accessoryRectangular: 2–3 short lines or a label + progress; no images with color.
+    - accessoryInline: a single label/timer line.
+    Lock Screen and tinted Home Screen modes desaturate colors: rely on shape, weight
+    and accentable rather than color alone. Avoid large fixed widths on the Lock Screen.
+
+    LIVE ACTIVITY & DYNAMIC ISLAND DESIGN RULES:
+    - compactLeading: logo image or symbol (≈18 pt). compactTrailing: the one number
+      that matters (ETA, score, minutes) — keep it to ~6 characters, use timer for
+      live time. minimal: a single symbol or tiny value.
+    - expanded: leading logo/icon, center title, trailing key metric, bottom the
+      stepper/track plus a short status sentence and optional actions.
+    - lockScreen: branded card: header row (logo, title, badge), large status line,
+      stepper or track, footer. Set backgroundHex to a brand-dark color with readable
+      foregroundHex, and keylineHex for the island outline.
+    - Use alert:{title, body} on liveActivities.update only for important moments
+      ("Order ready", "Driver arriving"); iOS lights the screen and rate-limits alerts.
+    - relevanceScore 0...100 orders multiple activities. staleDateMs marks data old.
+    - End with liveActivities.end(id, {subtitle:"Picked up", dismissal:"after",
+      dismissAfterSeconds:600}) so a final state lingers, or dismissal:"immediate".
+    - Activities update only while the app runs or through user actions; never claim
+      server-pushed updates. Up to three activities per app.
+
+    DESIGN EXAMPLE (coffee order, Live Activity presentation):
+    {lockScreen:{type:"column",spacing:10,children:[
+      {type:"row",spacing:8,children:[{type:"image",imageName:"logo",width:30,height:30,cornerRadius:8},
+        {type:"column",alignment:"leading",spacing:1,children:[
+          {type:"text",text:"Mobile order",fontSize:12,foregroundHex:"#FFFFFFB3",textCase:"uppercase",kerning:0.6},
+          {type:"text",field:"subtitle",fontSize:17,fontWeight:"bold",foregroundHex:"#FFFFFF"}]},
+        {type:"spacer"},{type:"badge",text:"#42",backgroundHex:"#FFFFFF33",foregroundHex:"#FFFFFF"}]},
+      {type:"stepper",steps:["Ordered","Brewing","Ready"],currentStep:1,foregroundHex:"#7CE0B5"},
+      {type:"text",field:"footer",fontSize:12,foregroundHex:"#FFFFFFB3",alignment:"leading",expand:true}]},
+     compactLeading:{type:"image",imageName:"logo",width:20,height:20,cornerRadius:5},
+     compactTrailing:{type:"timer",timeFormat:"minutesSeconds",fontWeight:"semibold",foregroundHex:"#7CE0B5"},
+     minimal:{type:"symbol",systemSymbol:"cup.and.saucer.fill",foregroundHex:"#7CE0B5"},
+     expandedBottom:{type:"track",systemSymbol:"cup.and.saucer.fill",endSymbol:"checkmark.circle.fill"}}
 
 <!-- END references/runtime-and-widgets.md -->
-
-
----
-
-<!-- BEGIN references/runtime-v2-backend.md -->
-
-# HTMLApp Runtime v2 contract for Forge and client implementers
-
-Read GET https://htmlapp.hostish.site/v2/capabilities and this document via
-GET /v2/docs before planning a backend. These are real capabilities only when
-apiVersion=2 is reachable. The current HTMLApp v1 native bridge cannot use v2.
-
-## Generation output
-
-Generate one complete UTF-8 server.py and a manifest JSON object, plus the HTML
-frontend. Return these as separate artifacts. No keys belong in generated
-source, frontend HTML, model messages, logs, URLs, or shareable Python files.
-The native host owns enrollment and deployment. Generated HTML never invokes
-management endpoints. Preserve a stable local clientID across creation retries.
-
-Runtime: Python 3.12 standard library, cryptography 50.0.2, htmlapp_sdk v2.
-Only a prebuilt image is executable. Requirements files, shell commands,
-Dockerfiles, package installation, custom mounts and runtime flags are never
-accepted from Forge. Import htmlapp_sdk, create app=App(), then register routes.
-Use the SDK HTTPS broker for outbound APIs. Direct external sockets are blocked.
-
-Example server:
-
-```python
-from htmlapp_sdk import App, Error
-app = App()
-
-@app.route('GET', '/health', access='public')
-def health(request):
-    return {'ok': True}
-
-@app.route('POST', '/resources', access='app')
-def create(request):
-    return app.auth.create(request.json['code'])
-
-@app.route('GET', '/items', access='session')
-def items(request):
-    return {'events': app.store.events(request.identity['resource'],
-                                       request.query.get('after', ['0'])[0])}
-```
-
-Example manifest (must list EVERY route exactly, including access):
-
-```json
-{
-  "sdkVersion": 2,
-  "schemaVersion": 1,
-  "routes": [
-    {"method":"GET","path":"/health","access":"public"},
-    {"method":"POST","path":"/resources","access":"app"},
-    {"method":"GET","path":"/items","access":"session"}
-  ],
-  "checks": [
-    {"path":"/health","expect":200},
-    {"path":"/items","expect":401}
-  ],
-  "migrations": [],
-  "outboundDomains": []
-}
-```
-
-Routes support GET, POST, PUT, PATCH, DELETE and safe segments, including
-/items/{id}. Handler request.params contains dynamic segments. Return a JSON
-value. Raise Error(http_status, safe_message) for expected failures.
-request.json is the parsed JSON body, request.query maps query keys to lists,
-request.session is the X-HTMLApp-Session header. For a session route,
-request.identity contains resource, subject, expires. Always use this identity
-to scope data; do not trust a client-provided resource or subject instead.
-Inputs are JSON objects. Binary/ciphertext uses base64 in JSON. Validate fields
-and lengths in handlers. Schema describes routes; the source defines payloads.
-Supply the frontend with that exact payload/response contract when generating.
-
-Access public means deliberately anonymous. Access app requires the deployment's
-publishable publicKey. That key is shared with app users and does NOT protect
-private data from another user. Access session requires both the app key and a
-current resource-scoped session. Choose session for sensitive routes by default.
-The SDK's app.route defaults to session. Checks are GET-only and run against the
-candidate, with no session. They are readiness checks, not proof of correctness
-of all generated app logic. A public route must be intentional and safe.
-
-## Deployment and management (native host only)
-
-GET /v2/enrollment with the enrollment secret verifies pairing and returns
-paired, maxApps and activeApps. It never returns app IDs or management keys.
-New per-person v2 secrets are verified here, not through v1's pairing endpoint.
-
-Every request body is JSON with Content-Type: application/json.
-Send Authorization: Bearer <credential>. Never put credentials in URLs.
-
-POST /v2/deployments, authenticated by an enrollment secret:
-{"clientID":"stable-local-uuid","name":"My app","source":"...","manifest":{...}}
-
-POST /v2/manage/apps/{appID}/deploy, authenticated by managementKey:
-{"baseRevision":1,"source":"...","manifest":{...}}
-
-POST /v2/manage/apps/{appID}/rollback with {"baseRevision":2} deploys the previous
-source against current data. It rejects a schema-version change. It creates a
-new revision, never discards current data. Use a forward repair for schema issues.
-
-POST /v2/manage/apps/{appID}/restart with {"baseRevision":3} restarts current code.
-DELETE /v2/manage/apps/{appID} deletes the backend. Repeated deletion is safe.
-All mutations require Idempotency-Key: <random stable operation UUID>.
-Use a new operation key for a changed request. Keep it for retries of the same
-request. A deleted creation clientID is tombstoned and cannot recreate its app.
-
-These mutations return HTTP 202 with:
-{"operationID":"...","state":"queued","statusURL":"/v2/operations/..."}
-Poll that path using the SAME credential. States queued/running are pending.
-On succeeded, result contains backend details (and keys for creation only).
-On failed, result.error and result.status describe a safe diagnostic. Fix the
-source/manifest and issue a new operation, respecting current revision.
-After a manager restart, interrupted operations fail explicitly. Refresh app
-status before retrying. Creation uses the same clientID and returns the same
-backend. Existing deployment keys are never reissued by app status/schema APIs.
-Deployment IDs and results are retained for 24 hours. Keep keys in Keychain.
-
-GET /v2/manage/apps/{appID} returns state, revision, URLs and limits.
-GET /v2/manage/apps/{appID}/source returns current server.py and manifest.
-GET /v2/manage/apps/{appID}/logs returns safe status information only. Arbitrary
-application output remains VPS-administrator-only to avoid leaking user data
-or secrets. Startup diagnostics include safe exception categories/line numbers.
-
-Creation returns appID (12 characters), managementKey (20 characters), publicKey,
-apiBaseURL, schemaURL, revision, state, workspaceLimitBytes, pushConfigured.
-The native host must keep managementKey and Python source local and exclude
-both from ordinary app sharing. The backend service cannot enforce iOS export
-rules; the future client implementation must enforce them.
-
-## Runtime URL and authorization contract
-
-Actual base URL:
-https://htmlapp.hostish.site/v2/apps/{appID}/api
-
-A generated /items handler is reached at:
-https://htmlapp.hostish.site/v2/apps/{appID}/api/items
-
-The host injects this base URL. The frontend uses relative route paths through
-a future native backend.request API. It must not guess ports or sandbox IPs.
-External tools can call the same HTTPS URLs with their appropriate credentials.
-Use Authorization: Bearer <publicKey> for app/session routes, and
-X-HTMLApp-Session: <session> for session routes.
-
-GET /v2/apps/{appID}/schema returns the current manifest with publicKey auth.
-The publicKey is publishable app access, not authorization to private messages.
-Public routes can be called anonymously. Never embed an enrollment or management
-secret in HTML/JavaScript, external website code, shared links or QR codes.
-
-No WebSocket/SSE transport is promised by v2. Use cursor polling for events
-while foregrounded, stop on suspension, and resume from the last cursor.
-Catch offline/unavailable errors and retry with backoff. Writes need request IDs
-and transactional deduplication to avoid duplicates after lost responses.
-Use incremental polling, not full unbounded history. The included example shows
-atomic event+receipt insertion and resource-scoped cursor reads.
-
-## SDK reference
-
-app.store.get(key, default=None), put(key, JSON), delete(key).
-app.store.transaction() yields a sqlite3 connection using BEGIN IMMEDIATE.
-Use that transaction for multi-step consistency, deduplication and events.
-Exceptions roll back. SQLite is at /data/app.sqlite3; custom tables are allowed.
-app.store.publish(resource, JSON) returns an increasing event ID.
-app.store.events(resource, after=0, limit=100) returns [{id,data},...].
-Use transactions to coordinate event publication with other writes.
-
-app.auth.create(code) -> {resource, session, subject, expiresAt}.
-app.auth.join(resource, code) -> {session, subject, expiresAt}.
-Resource IDs are random and must be included in invitations.
-Codes have 4..128 characters and are stored as salted scrypt verifiers.
-Five failed attempts per resource per five-minute window are allowed. Successful
-joins reset the counter. Attempts persist across process restart. Resource-wide
-limits can temporarily block legitimate users during an attack.
-Sessions are random 256-bit tokens, stored hashed, expire after 24 hours, and
-are checked against resource membership on every authenticated route.
-app.auth.require(token, resource=None) -> {resource,subject,expires}.
-app.auth.is_member(resource,subject) -> bool.
-app.auth.revoke(resource,subject) revokes that membership and all its sessions.
-Only call revoke from a properly authorized owner/admin route implemented by
-the application. SDK membership itself has no implicit resource-owner role.
-A resource PIN gives shared participant access. Build separate owner authority
-where the prompt requires moderation. Do not let any participant revoke others.
-
-@app.every(seconds) registers an interval task. Allowed interval 30..86400.
-Schedules restart with the worker, do not catch up missed runs, and must be
-idempotent. Persist a last-run marker for jobs that need recovery. Failures are
-retried at the next interval; exact-once scheduling is not guaranteed.
-
-app.fetch(domain, path, method='GET', json=None, headers=None) -> {status,data}.
-Declare exact lowercase outboundDomains (up to 8) in the manifest. HTTPS only,
-port 443, public IPv4 resolution only, no redirects, 16 KiB body / 64 KiB response.
-Headers allowed: Accept, Content-Type, Authorization. Use escaped query strings;
-path segments may not contain percent escapes, traversal or backslashes.
-The broker validates DNS answers and pins the connection to the validated IP.
-External effects are disabled until candidate validation has completed.
-External services may require user-supplied credentials and their own quotas.
-
-app.notify(resource,title='New activity',body='Open the app to view it.') -> {queued}.
-A queued notification is not an APNs delivery confirmation. The durable broker
-checks current membership/subscription before delivery, retries transient errors
-up to three times, and expires jobs after an hour. Crashes can produce duplicate
-pushes; clients can deduplicate htmlapp_notification_id. Invalid APNs device
-tokens are removed. App events remain the source of truth for new information.
-
-Device subscriptions use PUT /v2/apps/{appID}/devices with publicKey auth:
-{"session":"current-resource-session","deviceToken":"APNs-hex-token"}.
-DELETE the same endpoint/body to unsubscribe. Membership revocation blocks
-future delivery. Register each authorized resource and device separately.
-Maximum 100 subscriptions per app. 6 notification batches/resource/minute,
-30 batches/app/minute, maximum 100 pending deliveries/app. APNs credentials stay
-on the VPS. iOS signing/entitlements, correct APNs environment, and user consent
-are mandatory. A device token is not a secret that authorizes reading messages.
-
-## Encryption and sharing requirements for future clients
-
-This SDK provides authorization and ciphertext transport/storage. It does not
-implement a group encryption protocol or encrypted invitations. Four-digit PINs
-have only 10000 possibilities and cannot be the sole strong encryption key.
-For E2EE, clients must encrypt/decrypt with strong device-held keys and a
-reviewed invitation/key-rotation protocol. Store only ciphertext on the backend.
-Send generic notifications without plaintext message contents. Do not claim
-E2EE from HTTPS, PIN verification, server-side encryption or this example alone.
-
-Shared users join the same appID/service with the publishable publicKey and an
-invitation. The resource ID identifies the chat/list/etc; the PIN authorizes
-joining its session. A future encrypted invitation also carries protected key
-material. A friend deleting their local copy unsubscribes that device and must
-not DELETE the creator's deployment. Only the owner holds managementKey.
-Forking an independent backend is a distinct action with its own appID/data.
-
-## Lifecycle and limits
-
-Six active deployments globally, three per enrollment secret by default.
-Use separate secrets for trusted people; the VPS admin can issue/revoke them.
-A shared secret is not device attestation and a Discord post can consume capacity.
-Capacity is conservative for the current one-CPU, approximately 4 GiB VPS.
-Each deployment uses a gVisor sandbox, 256 MiB memory, 0.35 CPU, 96 processes,
-read-only root/code, no privileges, no host mounts or Docker socket, a private
-internal network and a narrowly scoped broker. Direct host/Internet sockets are
-blocked. Repeated crashes stop after five automatic Docker retries and surface
-as failed; authenticated restart can retry after the cause is fixed.
-
-An XFS project quota of 1952 KiB (1998848 bytes, below 2 MB) and 256 inodes covers
-all app code, current data, temporary files, previous source and staged data.
-Full storage returns errors; no user messages are silently purged. During an
-update, both old data and a candidate copy must fit, so an app close to its limit
-can be unable to update until space is freed. The root image/SDK are shared
-infrastructure. Runtime metadata, capped Docker logs, and bounded push jobs live
-outside the per-app workspace and have separate platform limits.
-
-Updates stop the old worker, copy data without following symlinks/hardlinks,
-apply migrations transactionally in the candidate sandbox, verify declared
-routes/checks, then switch the active revision. Requests during the update
-return 503. External effects are blocked during validation. Failed validation
-restores the old source/data. Retain backward-compatible routes for existing
-shared clients; this service does not atomically update HTML on other phones.
-
-Migrations are a list of single SQLite statements run only when schemaVersion
-increases (or initializes). Each release supplies the complete migration from
-the immediately previous schema; do not repeat historical migrations in every
-release. Transactions, ATTACH, DETACH, PRAGMA and multi-statement strings are
-rejected inside migrations. Failed migrations leave the old data intact.
-SQLite changes performed by arbitrary application code are that app's own
-responsibility. Deployment rollback supports matching schema versions only.
-
-Implement handlers and tests for the actual prompt using these generic APIs.
-Never replace missing app logic with a static unsupported-feature screen or
-invent successful network responses. Ask for genuinely unavailable external
-credentials when needed. Keep setup errors actionable and preserve user data.
-
-<!-- END references/runtime-v2-backend.md -->
 
 
 ---
@@ -2988,7 +2694,7 @@ These are discovery candidates, not guarantees of current availability, free com
   Example: `https://www.googleapis.com/youtube/v3/search?part=snippet&q=cats&key=YOUR_KEY`
   Official docs: https://developers.google.com/youtube/v3
   Policy: Verify terms and attribution. Historical verification: not recorded; result: skipped.
-- **Spotify Web API** (`spotify`, auth:oauth, CORS:yes, OAuth required, use backend): Catalog search, playlists
+- **Spotify Web API** (`spotify`, auth:oauth, CORS:yes, OAuth required): Catalog search, playlists
   Example: `https://api.spotify.com/v1/search?q=radiohead&type=artist`
   Official docs: https://developer.spotify.com/documentation/web-api
   Policy: Verify terms and attribution. Historical verification: not recorded; result: skipped.

@@ -271,7 +271,7 @@ struct ForgeWorkRing: View {
                     }
                     VStack(spacing: 2) {
                         Text(formatTime(total))
-                            .font(.system(.title2, design: .rounded, weight: .bold))
+                            .font(.system(.title2, design: .rounded).weight(.bold))
                             .monospacedDigit()
                         Text(active ? "Working" : "Recorded")
                             .font(.caption2).foregroundStyle(.secondary)

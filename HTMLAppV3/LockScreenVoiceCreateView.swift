@@ -35,12 +35,12 @@ struct LockScreenVoiceCreateView: View {
     }
 
     private var capture: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
                     TextEditor(text: $prompt)
                         .font(.title3)
-                        .scrollContentBackground(.hidden)
+                        .compatScrollContentBackgroundHidden()
                         .padding(14)
                         .frame(minHeight: 116)
                         .background(Color(uiColor: .secondarySystemBackground),
@@ -113,7 +113,7 @@ struct LockScreenVoiceCreateView: View {
                 .frame(maxWidth: 620)
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .compatScrollDismissesKeyboard()
             .navigationTitle("Describe Your App")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

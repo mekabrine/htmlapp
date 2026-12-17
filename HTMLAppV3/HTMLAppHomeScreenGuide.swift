@@ -30,7 +30,7 @@ struct HTMLAppHomeScreenGuide: View {
 
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     Label("Add \(appName) to your Home Screen", systemImage: "apps.iphone")

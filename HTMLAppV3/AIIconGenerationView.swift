@@ -19,7 +19,7 @@ struct AIIconGenerationView: View {
     @State private var partialIcon: Data?
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             VStack(spacing: 22) {
                 Spacer(minLength: 10)
                 Group {
@@ -109,8 +109,8 @@ struct AIIconGenerationView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { dismiss() }
                 }
-                if debugTrace.isActive {
-                    ToolbarItem(placement: .confirmationAction) {
+                ToolbarItem(placement: .confirmationAction) {
+                    if debugTrace.isActive {
                         Button { showDebug = true } label: { Image(systemName: "ladybug") }
                     }
                 }

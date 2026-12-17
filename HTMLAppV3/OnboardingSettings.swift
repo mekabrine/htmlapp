@@ -1,123 +1,75 @@
 import SwiftUI
 
+// MARK: - Onboarding: a short course in using HTMLApp
+
+/// A paged, animated tutorial that teaches what HTMLApp can do and how to do
+/// it: create with Forge, edit, use native features, organize, share, then a
+/// hands-on practice run and optional permissions.
 struct OnboardingView: View {
     @Binding var complete: Bool
     @AppStorage("libraryLayout") private var libraryLayout = "list"
-    @State private var step = 0
+    @AppStorage("htmlapp.dictationEngine") private var dictationEngine = "apple"
+    @State private var page = 0
+    @State private var forward = true
     @State private var showAISetup = false
     @State private var showForgePractice = false
     @State private var showMenuExample = false
-    @AppStorage("htmlapp.dictationEngine") private var dictationEngine = "apple"
     @StateObject private var dictationTest = ForgeDictation()
     @State private var dictationTestPressed = false
 
-    @State private var demoStage = -1
-    @State private var demoEdit = ""
-    @StateObject private var demoDictation = ForgeDictation()
-    private let numberOfSteps = 6
-    private var tutorialStep: Int { [2, 3, 7, 8, 11, 12][min(max(step, 0), 5)] }
+    private let pages = OnboardingPage.allCases
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                if step > 0 {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.25)) { step -= 1 }
-                    } label: {
-                        Label("Back", systemImage: "chevron.left")
-                    }
-                }
-                Spacer()
-                HStack(spacing: 7) {
-                    ForEach(0..<numberOfSteps, id: \.self) { index in
-                        Circle()
-                            .fill(index == step ? Color.accentColor : Color.secondary.opacity(0.22))
-                            .frame(width: 8, height: 8)
-                    }
-                }
-                .accessibilityLabel("Onboarding page \(step + 1) of \(numberOfSteps)")
-                Spacer()
-                if step < numberOfSteps - 1 {
-                    Button("Skip Setup") { complete = true }
-                        .font(.subheadline)
-                }
-            }
-            .padding(.horizontal, 22)
-            .padding(.top, 15)
-            .padding(.bottom, 12)
-
-            Spacer().frame(height: 10)
-
-            if step == numberOfSteps - 1 {
+            header
+            if pages[page] == .permissions {
                 VStack {
                     HTMLAppFirstRunPermissionsView(onFinished: { complete = true })
                     Button("Not Now") { complete = true }
                         .padding(.vertical, 12)
                 }
+                .transition(pageTransition)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 20) {
-                        HStack {
-                            Spacer()
-                            Image(systemName: symbol)
-                                .font(.system(size: 56, weight: .medium))
-                                .foregroundStyle(.white)
-                                .frame(width: 118, height: 118)
-                                .background(
-                                    LinearGradient(colors: [.indigo, .purple, .blue],
-                                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                                    in: RoundedRectangle(cornerRadius: 32)
-                                )
-                                .shadow(color: .indigo.opacity(0.22), radius: 16, y: 8)
-                            Spacer()
+                    VStack(alignment: .leading, spacing: 22) {
+                        OnboardingHero(page: pages[page])
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 18)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(pages[page].eyebrow.uppercased())
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(pages[page].tint)
+                                .kerning(0.8)
+                            Text(pages[page].title)
+                                .font(.largeTitle.bold())
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(pages[page].detail)
+                                .font(.title3)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .padding(.top, 24)
-
-                        Text(title)
-                            .font(.largeTitle.bold())
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(detail)
-                            .font(.title3)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-
-                        tutorialContent
+                        .htmlAppear(delay: 0.05)
+                        lesson(for: pages[page])
+                            .htmlAppear(delay: 0.12)
                     }
-                    .frame(maxWidth: 580)
+                    .frame(maxWidth: 600)
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 36)
-                    .id(step)
-                    .transition(.opacity)
+                    .padding(.bottom, 40)
                 }
-                .safeAreaInset(edge: .bottom) {
-                    VStack(spacing: 9) {
-                        Button {
-                            advance()
-                        } label: {
-                            Text(step == 0 ? "Show Me How" : "Continue")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
-
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 12)
-                    .background(.regularMaterial)
-                }
+                .id(page)
+                .transition(pageTransition)
+                .safeAreaInset(edge: .bottom) { footer }
             }
         }
-        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+        .background(OnboardingBackdrop(tint: pages[page].tint).ignoresSafeArea())
+        .animation(HTMLAppMotion.preferred, value: page)
         .sheet(isPresented: $showForgePractice) {
             AIGenerationView(demoMode: true)
                 .interactiveDismissDisabled(false)
         }
         .sheet(isPresented: $showAISetup) {
-            NavigationStack {
+            CompatNavigationStack {
                 AIConfigurationSettingsView()
                     .toolbar {
                         ToolbarItem(placement: .confirmationAction) {
@@ -128,252 +80,235 @@ struct OnboardingView: View {
         }
     }
 
-    private var title: String {
-        switch step {
-        case 0: return "Describe it. Get an app."
-        case 1: return "Edit anything with AI"
-        case 2: return "Apps, widgets and permissions"
-        case 3: return "Your library, your data"
-        case 4: return "Practice and connect AI"
-        default: return "Optional permissions"
-        }
+    private var pageTransition: AnyTransition {
+        .asymmetric(
+            insertion: .move(edge: forward ? .trailing : .leading).combined(with: .opacity),
+            removal: .move(edge: forward ? .leading : .trailing).combined(with: .opacity)
+        )
     }
 
-    private var detail: String {
-        switch step {
-        case 0: return "Describe your idea and Forge builds a real HTML app."
-        case 1: return "Test the result, ask for edits, or long-press a saved app."
-        case 2: return "Add apps to Home Screen and control native access."
-        case 3: return "Organize folders, share apps and keep backups."
-        case 4: return "Try a working calculator, then optionally connect an AI provider."
-        default: return "Choose optional iOS permissions; you can change them later."
+    private var header: some View {
+        HStack {
+            Button {
+                go(to: page - 1)
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.body.weight(.semibold))
+                    .frame(width: 36, height: 36)
+                    .htmlGlass(in: Circle(), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .opacity(page > 0 ? 1 : 0)
+            .disabled(page == 0)
+            .accessibilityLabel("Back")
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach(pages.indices, id: \.self) { index in
+                    Capsule()
+                        .fill(index == page ? pages[page].tint : Color.secondary.opacity(0.25))
+                        .frame(width: index == page ? 22 : 7, height: 7)
+                }
+            }
+            .animation(HTMLAppMotion.bouncy, value: page)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Lesson \(page + 1) of \(pages.count)")
+            Spacer()
+            Button("Skip") { complete = true }
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .htmlGlassCapsule(interactive: true)
+                .buttonStyle(.plain)
+                .opacity(pages[page] == .permissions ? 0 : 1)
         }
+        .padding(.horizontal, 20)
+        .padding(.top, 14)
+        .padding(.bottom, 6)
     }
 
-    private var symbol: String {
-        switch step {
-        case 0: return "sparkles"
-        case 1: return "hand.tap.fill"
-        case 2: return "apps.iphone"
-        case 3: return "square.grid.2x2.fill"
-        case 4: return "plus.forwardslash.minus"
-        default: return "hand.raised"
+    private var footer: some View {
+        Button {
+            go(to: page + 1)
+        } label: {
+            HStack {
+                Text(page == 0 ? "Show Me How" : pages[page] == .practice ? "Finish" : "Next")
+                Image(systemName: "arrow.right")
+            }
+            .font(.headline)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
         }
+        .htmlGlassButtonStyle(prominent: true)
+        .controlSize(.large)
+        .tint(pages[page].tint)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
     }
+
+    private func go(to target: Int) {
+        guard target >= 0 else { return }
+        guard target < pages.count else { complete = true; return }
+        forward = target > page
+        UISelectionFeedbackGenerator().selectionChanged()
+        withAnimation(HTMLAppMotion.preferred) { page = target }
+    }
+
+    // MARK: Lessons
 
     @ViewBuilder
-    private var tutorialContent: some View {
-        switch tutorialStep {
-        case 0:
-            tutorialRow("1", "Create or import", "Tap + in your Library to generate with AI, import HTML, or save a website.", symbol: "plus.circle.fill", tint: .blue)
-            tutorialRow("2", "Open and use", "Tap a saved app to launch it. Its files and settings remain in your Library.", symbol: "play.rectangle.fill", tint: .purple)
-            tutorialRow("3", "Keep improving", "Long-press an app to edit, favorite, move, share, or add it to your Home Screen.", symbol: "hand.point.up.left.fill", tint: .orange)
-        case 1:
+    private func lesson(for page: OnboardingPage) -> some View {
+        switch page {
+        case .welcome:
+            OnboardingStep(number: 1, title: "Describe an idea", text: "Type it or hold the microphone and say it — \u{201C}a habit tracker with streaks and a Lock Screen widget.\u{201D}", symbol: "text.bubble.fill", tint: .indigo)
+            OnboardingStep(number: 2, title: "Forge builds a real app", text: "It plans, researches, designs, writes and tests a complete app with saved data, native tabs and widgets.", symbol: "hammer.fill", tint: .purple)
+            OnboardingStep(number: 3, title: "Use it like any app", text: "It lives in your Library, works offline, and can go on your Home Screen.", symbol: "iphone.gen3", tint: .blue)
+        case .forge:
+            ForgePipelineDemo()
+            OnboardingTip(symbol: "forward.fill", text: "On slow internet, tap **Skip** next to an optional step — web research, the design pass or icon generation — and Forge keeps going without it.")
+            OnboardingTip(symbol: "wand.and.stars", text: "Forge picks the visual style for you. Want something specific? Just say it in your idea: \u{201C}dark, neon, playful.\u{201D}")
+        case .editing:
+            OnboardingStep(number: 1, title: "Talk to change it", text: "While an app is open in Forge, drag the floating microphone onto the screen and say what to change. It applies and saves automatically.", symbol: "mic.fill", tint: .orange)
+            OnboardingStep(number: 2, title: "Or type a careful edit", text: "Long-press an app › Edit with AI to review the change in a preview before saving.", symbol: "square.and.pencil", tint: .pink)
+            OnboardingStep(number: 3, title: "Undo anything", text: "Every AI edit keeps the previous version. Restore it any time from the app's history.", symbol: "arrow.uturn.backward.circle.fill", tint: .teal)
+        case .native:
+            DynamicIslandDemo()
+            OnboardingStep(number: 1, title: "Widgets & Live Activities", text: "Apps can publish Home and Lock Screen widgets and live order-tracker style updates in the Dynamic Island.", symbol: "rectangle.3.group.fill", tint: .green)
+            OnboardingStep(number: 2, title: "Real device features", text: "Camera, location, notifications, Health, NFC, Bluetooth, files and more — each app asks first.", symbol: "hand.raised.fill", tint: .blue)
+            OnboardingStep(number: 3, title: "You stay in control", text: "Long-press an app › Permissions to see and change exactly what it can use.", symbol: "lock.shield.fill", tint: .indigo)
+        case .library:
             VStack(alignment: .leading, spacing: 14) {
-                Text("Choose your Library layout")
-                    .font(.headline)
+                Text("Choose your Library layout").font(.headline)
                 Picker("Library layout", selection: $libraryLayout) {
                     Label("List", systemImage: "list.bullet").tag("list")
                     Label("Grid", systemImage: "square.grid.2x2").tag("grid")
                 }
                 .pickerStyle(.segmented)
                 Text(libraryLayout == "grid"
-                     ? "Grid displays tappable app icons on pages, like the iPhone Home Screen."
-                     : "List displays apps with names and details so they're easy to find.")
+                     ? "Icons on pages, like your Home Screen."
+                     : "Names and details, easy to scan.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                Label("You can change this later in Settings.", systemImage: "checkmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
-            .padding(19)
-            .background(Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 20))
-        case 2:
-            tutorialRow("1", "Open Forge", "Tap + in the Library and choose Generate with AI.", symbol: "plus.app.fill", tint: .indigo)
-            tutorialRow("2", "Tell it your idea", "Type your idea or hold the microphone to speak. Explore styles if you want.", symbol: "mic.fill", tint: .pink)
-            tutorialRow("3", "Save and refine", "Try your app, then save it. Long-press it and choose Edit with AI for changes.", symbol: "checkmark.circle.fill", tint: .mint)
-            Button {
-                showAISetup = true
-            } label: {
-                Label("Set Up My AI Provider (Optional)", systemImage: "key.horizontal.fill")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 7)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.large)
-        case 3:
+            .padding(18)
+            .htmlGlassCard()
+            longPressExample
+            OnboardingTip(symbol: "folder.fill", text: "Make folders from **More**, search everything from the search bar, and add any app to your Home Screen.")
+        case .sharing:
+            OnboardingStep(number: 1, title: "Send to a nearby iPhone", text: "Share › Nearby Devices. If your friend already has the app, HTMLApp offers to update it instead of making a copy.", symbol: "dot.radiowaves.left.and.right", tint: .cyan)
+            OnboardingStep(number: 2, title: "Export the code", text: "Share › Export Raw Code gives you a single HTML file. You can leave out the icon to keep it small.", symbol: "chevron.left.forwardslash.chevron.right", tint: .gray)
+            OnboardingStep(number: 3, title: "Back up and sync", text: "Settings › Sync & Backup keeps full backups and optional iCloud sync.", symbol: "icloud.fill", tint: .blue)
+        case .practice:
             VStack(alignment: .leading, spacing: 12) {
-                Text("Try a long press")
+                Text("Try Forge with a working calculator — no AI account needed.")
                     .font(.headline)
-                HStack(spacing: 14) {
-                    Image(systemName: "app.fill")
-                        .font(.system(size: 35))
-                        .foregroundStyle(.indigo)
-                        .frame(width: 62, height: 62)
-                        .background(Color.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: 15))
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Example App").font(.headline)
-                        Text("Press and hold this sample.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                Button { showForgePractice = true } label: {
+                    Label("Start Hands-On Practice", systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                 }
-                .padding(12)
-                .background(Color(uiColor: .secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 18))
-                .onLongPressGesture {
-                    withAnimation { showMenuExample.toggle() }
+                .htmlGlassButtonStyle(prominent: true)
+                .tint(.indigo)
+                Button { showAISetup = true } label: {
+                    Label("Connect an AI Provider", systemImage: "key.horizontal.fill")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
                 }
-                .accessibilityHint("Press and hold to reveal an example of available app actions.")
-                Button(showMenuExample ? "Hide Example Menu" : "Show Example Menu") {
-                    withAnimation { showMenuExample.toggle() }
+                .htmlGlassButtonStyle()
+                Text("Real Forge uses your own AI provider. You can connect it now or later in Settings › Create.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding(18)
+            .htmlGlassCard()
+            dictationPractice
+        case .permissions:
+            EmptyView()
+        }
+    }
+
+    private var longPressExample: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Try a long press").font(.headline)
+            HStack(spacing: 14) {
+                Image(systemName: "app.fill")
+                    .font(.system(size: 33))
+                    .foregroundStyle(.white)
+                    .frame(width: 60, height: 60)
+                    .background(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Example App").font(.headline)
+                    Text("Press and hold").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(12)
+            .htmlGlassCard(cornerRadius: 18, interactive: true)
+            .scaleEffect(showMenuExample ? 0.98 : 1)
+            .onLongPressGesture {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                withAnimation(HTMLAppMotion.bouncy) { showMenuExample.toggle() }
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Press and hold to reveal example app actions.")
+            if showMenuExample {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Edit with AI · Edit Raw Code", systemImage: "sparkles")
+                    Label("Favorite · Move To · Permissions", systemImage: "star.fill")
+                    Label("Share · Add to Home Screen", systemImage: "square.and.arrow.up")
+                    Label("Delete (asks first)", systemImage: "trash")
+                }
+                .font(.subheadline)
+                .padding(16)
+                .htmlGlassCard(cornerRadius: 16, tint: .accentColor)
+                .transition(.htmlRise)
+            } else {
+                Button("Show Example Menu") {
+                    withAnimation(HTMLAppMotion.bouncy) { showMenuExample = true }
                 }
                 .font(.subheadline.weight(.medium))
-                if showMenuExample {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Favorite · Move To · Permissions", systemImage: "star.fill")
-                        Label("Edit with AI · Regenerate Icon", systemImage: "sparkles")
-                        Label("Share · Add to Home Screen", systemImage: "square.and.arrow.up")
-                        Label("Delete (with confirmation)", systemImage: "trash")
-                    }
-                    .font(.subheadline)
-                    .padding(16)
-                    .background(Color.accentColor.opacity(0.08),
-                                in: RoundedRectangle(cornerRadius: 16))
-                }
-                Text("This is just a tutorial example; it won't change your real apps.")
-                    .font(.caption).foregroundStyle(.secondary)
             }
-        case 4:
-            tutorialRow("1", "Find an app", "Use Search in the Library and type the name, then tap the matching app.", symbol: "magnifyingglass", tint: .blue)
-            tutorialRow("2", "Make folders", "Use More to make folders; long-press an app and choose Move To.", symbol: "folder", tint: .blue)
-            tutorialRow("3", "Change layouts", "Open Settings to switch list/grid, sorting and favorites.", symbol: "square.grid.2x2", tint: .blue)
-        case 5:
-            tutorialRow("1", "Create without AI", "Tap + and choose Write HTML Code, Import an HTML File, or Save a Website.", symbol: "plus.circle", tint: .blue)
-            tutorialRow("2", "Edit source", "Long-press an app, choose Edit Raw Code, make your changes, and save.", symbol: "chevron.left.forwardslash.chevron.right", tint: .blue)
-            tutorialRow("3", "Try your app", "Tap it in the Library to launch it.", symbol: "play.fill", tint: .blue)
-        case 6:
-            tutorialRow("1", "Try the preview", "Tap all important controls. Make sure your data remains after reopening.", symbol: "eye", tint: .blue)
-            tutorialRow("2", "Choose testing speed", "Fast runs short smoke tests. Balanced checks more thoroughly. Both attempt to repair blocking errors automatically.", symbol: "speedometer", tint: .blue)
-            tutorialRow("3", "Fix a problem", "Long-press the app, choose Edit with AI, and say which button is broken.", symbol: "wrench", tint: .blue)
-        case 7:
-            tutorialRow("1", "Set permissions", "Long-press an app and choose Permissions. Allow only the access it needs.", symbol: "hand.raised", tint: .blue)
-            tutorialRow("2", "Use widgets", "Apps that support widgets can publish them for the iOS Home Screen widget picker.", symbol: "square.grid.2x2", tint: .blue)
-            tutorialRow("3", "Explore device tools", "Some apps support notifications, reminders, widgets and sharing.", symbol: "bell", tint: .blue)
-        case 8:
-            tutorialRow("1", "Share nearby", "Choose Share with Nearby Devices. The receiving device chooses Receive, then accepts.", symbol: "dot.radiowaves.left.and.right", tint: .blue)
-            tutorialRow("2", "Export code", "Export Raw Code sends source; a separate full Library backup can include your saved data.", symbol: "square.and.arrow.up", tint: .blue)
-            tutorialRow("3", "Use Home Screen", "Long-press an app and choose Add to Home Screen, then follow the iOS setup guide.", symbol: "apps.iphone", tint: .blue)
-        case 9:
-            tutorialRow("1", "Find Settings", "Tap the gear to change layout and configure your AI provider.", symbol: "gearshape", tint: .blue)
-            tutorialRow("2", "Read debug logs", "Developer Mode shows AI logs and timings. Review private information before sharing logs.", symbol: "ladybug", tint: .blue)
-            tutorialRow("3", "Learn again", "Select Replay Tutorial in Settings whenever you need help.", symbol: "arrow.counterclockwise", tint: .blue)
-        case 10:
-            VStack(spacing: 16) {
-                Text("1. Try Apple's dictation first").font(.headline)
-                Text("Hold the microphone, speak clearly, then release. Check the words below.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-                Image(systemName: dictationTest.recording ? "mic.fill" : "mic.circle.fill")
-                    .font(.system(size: 48))
-                    .foregroundStyle(dictationTest.recording ? Color.white : Color.accentColor)
-                    .frame(width: 112, height: 112)
-                    .background(dictationTest.recording ? Color.red : Color.accentColor.opacity(0.12),
-                                in: Circle())
-                    .accessibilityLabel("Hold to dictate, release to transcribe")
-                    .onLongPressGesture(minimumDuration: 0.1, pressing: { pressing in
-                        if pressing && !dictationTestPressed {
-                            dictationTestPressed = true
-                            Task { await dictationTest.start() }
-                        } else if !pressing && dictationTestPressed {
-                            dictationTestPressed = false
-                            dictationTest.release()
-                        }
-                    }, perform: {})
-                Text(dictationTest.status).font(.caption).foregroundStyle(.secondary)
-                Text(dictationTest.transcript.isEmpty ? "Your words will appear here…" : dictationTest.transcript)
-                    .frame(maxWidth: .infinity, minHeight: 68, alignment: .leading)
-                    .padding()
-                    .background(Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 16))
-                if dictationTest.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Text("Nothing appeared? Try the Alternative dictation engine.")
-                        .font(.subheadline)
-                    Button("Try Alternative Instead") {
-                        dictationTest.stop()
-                        dictationEngine = "whisper"
-                        dictationTest.transcript = ""
-                    }
-                    .buttonStyle(.borderedProminent)
-                } else {
-                    Label("Words appeared! You can keep this dictation engine or try the other one.", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                }
-                Picker("Dictation engine", selection: $dictationEngine) {
-                    Text("Apple").tag("apple")
-                    Text("Alternative").tag("whisper")
-                }
-                .pickerStyle(.segmented)
-                Text("This practice recording uses the selected engine. Alternative may download a model on first use, then transcribes on device.")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        case 11:
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Try Forge yourself with a working calculator — no AI credits required.")
-                    .font(.headline)
-                tutorialRow("1", "Generate", "Edit the sample prompt and tap Make My App. Watch the fake build progress.", symbol: "sparkles", tint: .blue)
-                tutorialRow("2", "Test", "Tap the calculator's real buttons. Try 7 + 3 = before making changes.", symbol: "hand.tap", tint: .purple)
-                tutorialRow("3", "Drag the mic", "Drag the floating microphone fully onto the screen, speak while holding, then release. Tapping it opens the typed edit option.", symbol: "mic.fill", tint: .orange)
-                tutorialRow("4", "Type an edit", "In the edit field, type something like ‘Make the buttons purple’ and tap Apply Change.", symbol: "pencil", tint: .mint)
-                tutorialRow("5", "Save", "Tap Save App. In this lesson it simulates saving without changing your Library.", symbol: "square.and.arrow.down", tint: .green)
-                Text("A practice edit changes the preview locally. Real Forge uses your configured AI provider and can save the result to your Library.")
-                    .font(.footnote).foregroundStyle(.secondary)
-                Button("Start Hands-On Forge Practice") { showForgePractice = true }
-                    .buttonStyle(.borderedProminent)
-                Button("Connect AI Provider (Optional)") { showAISetup = true }
-                    .buttonStyle(.bordered)
-            }
-        default:
-            tutorialRow("1", "Send to a friend", "Open Share with Nearby Devices on the sending device. The other device chooses Receive. Accept the connection and the app imports automatically.", symbol: "dot.radiowaves.left.and.right", tint: .blue)
-            tutorialRow("2", "Add to Home Screen", "Long-press an app and choose Add to Home Screen. HTMLApp shows the steps to approve its profile in iOS Settings.", symbol: "apps.iphone", tint: .orange)
-            tutorialRow("3", "Find more options", "In Settings, you can choose a layout, manage your AI connection, and replay this tutorial.", symbol: "gearshape.fill", tint: .purple)
         }
     }
 
-    private func tutorialRow(_ number: String, _ heading: String, _ explanation: String,
-                             symbol: String, tint: Color) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol)
-                .font(.title2.weight(.medium))
-                .foregroundStyle(tint)
-                .frame(width: 50, height: 50)
-                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 14))
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(number). \(heading)").font(.headline)
-                Text(explanation)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var dictationPractice: some View {
+        VStack(spacing: 14) {
+            Text("Test your microphone").font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: dictationTest.recording ? "waveform" : "mic.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(dictationTest.recording ? Color.white : Color.accentColor)
+                .frame(width: 92, height: 92)
+                .background(Circle().fill(dictationTest.recording ? Color.red : Color.accentColor.opacity(0.14)))
+                .scaleEffect(dictationTest.recording ? 1.08 : 1)
+                .animation(HTMLAppMotion.bouncy, value: dictationTest.recording)
+                .accessibilityLabel("Hold to dictate, release to transcribe")
+                .onLongPressGesture(minimumDuration: 0.1, pressing: { pressing in
+                    if pressing && !dictationTestPressed {
+                        dictationTestPressed = true
+                        Task { await dictationTest.start() }
+                    } else if !pressing && dictationTestPressed {
+                        dictationTestPressed = false
+                        dictationTest.release()
+                    }
+                }, perform: {})
+            Text(dictationTest.transcript.isEmpty ? "Hold, speak, release — your words appear here." : dictationTest.transcript)
+                .font(.subheadline)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .padding(12)
+                .background(Color(uiColor: .secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            Picker("Dictation engine", selection: $dictationEngine) {
+                Text("Apple Live").tag("apple")
+                Text("Record & Transcribe").tag("whisper")
             }
-            Spacer(minLength: 0)
+            .pickerStyle(.segmented)
+            Text(dictationTest.status).font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(15)
-        .background(Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 19))
+        .padding(18)
+        .htmlGlassCard()
     }
 
-    private func startCalculatorDemo() {
-        demoStage = 0
-        Task {
-            // 8 visible phases, approximately 40 seconds total.
-            for stage in 1...8 {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard !Task.isCancelled else { return }
-                demoStage = stage
-            }
-        }
-    }
+    // MARK: Demo app used by Forge practice mode
 
     static let calculatorDemoHTML = """
     <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -404,153 +339,404 @@ struct OnboardingView: View {
     });
     </script></body></html>
     """
+}
 
-    private func advance() {
-        guard step < numberOfSteps - 1 else { complete = true; return }
-        withAnimation(.easeInOut(duration: 0.2)) { step += 1 }
+private enum OnboardingPage: Int, CaseIterable {
+    case welcome, forge, editing, native, library, sharing, practice, permissions
+
+    var eyebrow: String {
+        switch self {
+        case .welcome: return "Welcome to HTMLApp"
+        case .forge: return "How Forge works"
+        case .editing: return "Changing an app"
+        case .native: return "Native superpowers"
+        case .library: return "Your Library"
+        case .sharing: return "Sharing"
+        case .practice: return "Practice"
+        case .permissions: return "Permissions"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .welcome: return "Describe it. Get a real app."
+        case .forge: return "Watch it build, step by step"
+        case .editing: return "Edit by talking"
+        case .native: return "More than a web page"
+        case .library: return "Everything in one place"
+        case .sharing: return "Share, update, export"
+        case .practice: return "Try it yourself"
+        case .permissions: return "Optional permissions"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .welcome: return "HTMLApp turns ideas into apps that run on your iPhone and iPad — no coding needed."
+        case .forge: return "Forge plans your idea, looks up what it needs, designs it and tests it before you see it."
+        case .editing: return "Say what to change and Forge updates the app and saves it."
+        case .native: return "Apps get widgets, Live Activities, notifications and real device features."
+        case .library: return "Folders, favorites, search and quick actions for every app."
+        case .sharing: return "Send apps to friends nearby, export code, or back everything up."
+        case .practice: return "A safe sandbox that never touches your Library."
+        case .permissions: return ""
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .welcome: return "sparkles"
+        case .forge: return "hammer.fill"
+        case .editing: return "mic.fill"
+        case .native: return "rectangle.3.group.fill"
+        case .library: return "square.grid.2x2.fill"
+        case .sharing: return "dot.radiowaves.left.and.right"
+        case .practice: return "play.fill"
+        case .permissions: return "hand.raised.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .welcome: return .indigo
+        case .forge: return .purple
+        case .editing: return .orange
+        case .native: return .green
+        case .library: return .blue
+        case .sharing: return .cyan
+        case .practice: return .pink
+        case .permissions: return .indigo
+        }
     }
 }
 
+private struct OnboardingHero: View {
+    let page: OnboardingPage
+    @State private var float = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(page.tint.opacity(0.18))
+                .frame(width: 170, height: 170)
+                .blur(radius: 24)
+                .scaleEffect(float ? 1.08 : 0.94)
+            Image(systemName: page.symbol)
+                .font(.system(size: 54, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 116, height: 116)
+                .background(
+                    LinearGradient(colors: [page.tint, page.tint.opacity(0.65), .purple.opacity(0.8)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 32, style: .continuous)
+                )
+                .overlay(RoundedRectangle(cornerRadius: 32, style: .continuous)
+                    .stroke(Color.white.opacity(0.35), lineWidth: 1))
+                .shadow(color: page.tint.opacity(0.35), radius: 18, y: 10)
+                .offset(y: float ? -5 : 5)
+                .rotationEffect(.degrees(float ? 2 : -2))
+        }
+        .frame(height: 170)
+        .onAppear {
+            guard !HTMLAppMotion.reduceMotion else { return }
+            withAnimation(HTMLAppMotion.ambient) { float = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct OnboardingBackdrop: View {
+    let tint: Color
+    var body: some View {
+        ZStack {
+            Color(uiColor: .systemGroupedBackground)
+            LinearGradient(colors: [tint.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
+        }
+        .animation(HTMLAppMotion.fluid, value: tint)
+    }
+}
+
+private struct OnboardingStep: View {
+    let number: Int
+    let title: String
+    let text: String
+    let symbol: String
+    let tint: Color
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(tint)
+                .frame(width: 46, height: 46)
+                .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(number). \(title)").font(.headline)
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(15)
+        .htmlGlassCard(cornerRadius: 19)
+    }
+}
+
+private struct OnboardingTip: View {
+    let symbol: String
+    let text: LocalizedStringKey
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(.tint)
+            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.accentColor.opacity(0.08), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// An animated checklist of Forge's real build stages.
+private struct ForgePipelineDemo: View {
+    private let stages: [(String, String, Bool)] = [
+        ("Understanding your idea", "text.magnifyingglass", false),
+        ("Researching the web", "globe", true),
+        ("Building the app", "hammer.fill", false),
+        ("Polishing the design", "paintbrush.fill", true),
+        ("Testing every button", "checkmark.seal.fill", false),
+        ("Designing the icon", "app.badge.fill", true)
+    ]
+    @State private var active = 0
+    @State private var timer: Timer?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(stages.indices, id: \.self) { index in
+                HStack(spacing: 12) {
+                    ZStack {
+                        Circle().fill(index < active ? Color.green : index == active ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.12))
+                            .frame(width: 30, height: 30)
+                        Image(systemName: index < active ? "checkmark" : stages[index].1)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(index < active ? Color.white : index == active ? Color.accentColor : Color.secondary)
+                    }
+                    Text(stages[index].0)
+                        .font(.subheadline.weight(index == active ? .semibold : .regular))
+                        .foregroundStyle(index > active ? .secondary : .primary)
+                    Spacer()
+                    if stages[index].2 && index == active {
+                        Text("Skip")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 4)
+                            .htmlGlassCapsule()
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .htmlGlassCard()
+        .animation(HTMLAppMotion.bouncy, value: active)
+        .onAppear {
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 1.1, repeats: true) { _ in
+                Task { @MainActor in active = (active + 1) % (stages.count + 1) }
+            }
+        }
+        .onDisappear { timer?.invalidate(); timer = nil }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A miniature Dynamic Island that expands like a live order tracker.
+private struct DynamicIslandDemo: View {
+    @State private var expanded = false
+    @State private var step = 0
+    @State private var timer: Timer?
+
+    var body: some View {
+        VStack {
+            ZStack {
+                RoundedRectangle(cornerRadius: expanded ? 34 : 22, style: .continuous)
+                    .fill(Color.black)
+                    .frame(width: expanded ? 300 : 150, height: expanded ? 118 : 40)
+                if expanded {
+                    VStack(spacing: 10) {
+                        HStack {
+                            Image(systemName: "cup.and.saucer.fill").foregroundStyle(.green)
+                            Text(["Order received", "Brewing your latte", "Ready for pickup"][step])
+                                .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                            Spacer()
+                            Text(["8 min", "4 min", "Ready"][step])
+                                .font(.subheadline.weight(.bold).monospacedDigit()).foregroundStyle(.green)
+                        }
+                        HStack(spacing: 0) {
+                            ForEach(0..<3, id: \.self) { index in
+                                Circle().fill(index <= step ? Color.green : Color.white.opacity(0.25)).frame(width: 9, height: 9)
+                                if index < 2 {
+                                    Capsule().fill(index < step ? Color.green : Color.white.opacity(0.25)).frame(height: 3)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .frame(width: 300)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                } else {
+                    HStack {
+                        Image(systemName: "cup.and.saucer.fill").foregroundStyle(.green).font(.caption)
+                        Spacer()
+                        Text(["8m", "4m", "✓"][step]).font(.caption.weight(.bold)).foregroundStyle(.green)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(width: 150)
+                    .transition(.opacity)
+                }
+            }
+            .frame(height: 124)
+            .onTapGesture { withAnimation(HTMLAppMotion.bouncy) { expanded.toggle() } }
+            Text("Tap the island").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .animation(HTMLAppMotion.bouncy, value: expanded)
+        .animation(HTMLAppMotion.fluid, value: step)
+        .onAppear {
+            timer?.invalidate()
+            timer = Timer.scheduledTimer(withTimeInterval: 1.8, repeats: true) { _ in
+                Task { @MainActor in
+                    if !expanded { expanded = true } else { step = (step + 1) % 3; if step == 0 { expanded = false } }
+                }
+            }
+        }
+        .onDisappear { timer?.invalidate(); timer = nil }
+        .accessibilityLabel("Example Live Activity in the Dynamic Island")
+    }
+}
+
+// MARK: - Settings
+
+/// Settings grouped by what people actually do: create, organize, sync, system.
+/// Less-used and developer controls live on their own pages.
 struct SettingsView: View {
-    @AppStorage("ai.libraryVoiceStylePreviews") private var libraryVoiceStylePreviews = false
-    @AppStorage("htmlapp.alwaysShowEditMicrophone") private var alwaysShowEditMicrophone = false
     @EnvironmentObject private var store: AppStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("onboardingComplete") private var onboardingComplete = true
     @AppStorage("libraryLayout") private var libraryLayout = "list"
-    @AppStorage("librarySortMode") private var librarySortModeRaw = LibrarySortMode.alphabeticalAZ.rawValue
-    @AppStorage("librarySortDateBasis") private var librarySortDateBasisRaw = LibrarySortDateBasis.modified.rawValue
-    @AppStorage("libraryFoldersOnTop") private var libraryFoldersOnTop = true
-    @AppStorage("libraryFavoritesOnTop") private var libraryFavoritesOnTop = true
     @AppStorage("askBeforeSwitch") private var askBeforeSwitch = true
-    @AppStorage("closeOnFlipShake") private var closeOnFlipShake = false
-    @AppStorage("htmlapp.shakeExitSeconds") private var shakeExitSeconds = 1.0
-    @AppStorage("htmlapp.shakeFadeEndAngle") private var shakeFadeEndAngle = 70.0
-    @AppStorage("htmlapp.sourcePolicy") private var sourcePolicy = "networkFirst"
-    @AppStorage("sourceRefreshDays") private var sourceRefreshDays = 3
-    @AppStorage("autoApplyWebsiteUpdates") private var autoApplyWebsiteUpdates = false
-    @AppStorage("webClipFullScreen") private var webClipFullScreen = true
-    @AppStorage("webClipPrecomposed") private var webClipPrecomposed = false
-    @AppStorage("allowJavaScript") private var allowJavaScript = true
-    @AppStorage("developerMode") private var developerMode = false
+    @AppStorage("htmlapp.alwaysShowEditMicrophone") private var alwaysShowEditMicrophone = false
     @AppStorage("htmlapp.icloud.syncApps") private var iCloudSyncApps = false
     @AppStorage("htmlapp.icloud.syncData") private var iCloudSyncData = false
+    @AppStorage("htmlapp.dictationEngine") private var dictationEngine = "apple"
+    @AppStorage("developerMode") private var developerMode = false
     @AppStorage("htmlapp.previousOpenedVersion") private var previousOpenedVersion = ""
     @State private var showWhatsNew = false
-    @State private var working = false
-    @AppStorage("htmlapp.dictationEngine") private var dictationEngine = "apple"
-
-    private var selectedSortMode: LibrarySortMode {
-        LibrarySortMode(rawValue: librarySortModeRaw) ?? .alphabeticalAZ
-    }
 
     var body: some View {
-        NavigationStack {
-            Form {
+        CompatNavigationStack {
+            List {
+                Section { SettingsHeroCard(appCount: store.apps.count, folderCount: store.folders.count) }
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+
                 Section {
-                    HStack(spacing: 16) {
-                        Image(systemName: "app.badge.checkmark")
-                            .font(.system(size: 30, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 58, height: 58)
-                            .background(LinearGradient(colors: [.indigo, .purple], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Make HTMLApp yours").font(.headline)
-                            Text("AI, Library, storage, widgets, and device behavior in one place.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 5)
-                }
-                Section("AI & Voice") {
-                    NavigationLink {
-                        HTMLAppBackendPairingView()
-                    } label: {
-                        Label("Automatic backends", systemImage: "server.rack")
-                    }
                     NavigationLink {
                         AIConfigurationSettingsView()
                     } label: {
-                        Label("AI Connection & Generation", systemImage: "sparkles")
+                        SettingsRow("AI Provider & Forge", symbol: "sparkles", tint: .purple)
                     }
-                    Toggle("Show styles for Library voice creation", isOn: $libraryVoiceStylePreviews)
-                    Toggle("Show edit microphone at all times", isOn: $alwaysShowEditMicrophone)
-                    Picker("Voice Dictation", selection: $dictationEngine) {
-                        Label("Apple Speech — Live", systemImage: "waveform").tag("apple")
-                        Label("Alternative", systemImage: "mic").tag("whisper")
+                    Picker(selection: $dictationEngine) {
+                        Text("Apple Live").tag("apple")
+                        Text("Record & Transcribe").tag("whisper")
+                    } label: {
+                        SettingsRow("Voice Dictation", symbol: "waveform", tint: .pink)
                     }
-                    .pickerStyle(.navigationLink)
+                    .compatNavigationLinkPickerStyle()
+                    Toggle(isOn: $alwaysShowEditMicrophone) {
+                        SettingsRow("Always Show Edit Microphone", symbol: "mic.fill", tint: .orange)
+                    }
+                    if HTMLAppBackendFeature.enabled {
+                        // Dormant: kept for a future backend revival.
+                        NavigationLink {
+                            HTMLAppBackendPairingView()
+                        } label: {
+                            SettingsRow("Automatic Backends", symbol: "server.rack", tint: .gray)
+                        }
+                    }
+                } header: {
+                    Text("Create")
+                } footer: {
                     Text(dictationEngine == "apple"
-                         ? "See words as you speak. Some devices may use Apple’s speech service."
-                         : "Record first, then transcribe after releasing the microphone. Saved apps use on-device transcription.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-
+                         ? "See your words while you speak."
+                         : HTMLAppOfflineSpeech.whisperAvailable
+                            ? "Records first, then Whisper transcribes on this device after you let go."
+                            : "Whisper needs iOS 16 or later. This device records first, then uses Apple's on-device recognizer.")
                 }
 
                 Section("Library") {
-                    Picker("Layout", selection: $libraryLayout) {
+                    Picker(selection: $libraryLayout) {
                         Label("List", systemImage: "list.bullet").tag("list")
                         Label("Grid", systemImage: "square.grid.2x2").tag("grid")
+                    } label: {
+                        SettingsRow("Layout", symbol: "rectangle.grid.1x2.fill", tint: .blue)
                     }
-                    .pickerStyle(.segmented)
-
-                    DisclosureGroup("Sorting & Organization") {
-                        Picker("Sort Apps", selection: $librarySortModeRaw) {
-                            ForEach(LibrarySortMode.allCases) { mode in
-                                Text(mode.title).tag(mode.rawValue)
-                            }
-                        }
-                        if selectedSortMode.usesDateBasis {
-                            Picker("Sort by Date", selection: $librarySortDateBasisRaw) {
-                                ForEach(LibrarySortDateBasis.allCases) { basis in
-                                    Text(basis.title).tag(basis.rawValue)
-                                }
-                            }
-                        }
-                        Toggle("Folders First", isOn: $libraryFoldersOnTop)
-                        Toggle("Favorites First", isOn: $libraryFavoritesOnTop)
+                    NavigationLink {
+                        LibrarySortingSettingsView()
+                    } label: {
+                        SettingsRow("Sorting & Organization", symbol: "arrow.up.arrow.down", tint: .indigo)
+                    }
+                    Toggle(isOn: $askBeforeSwitch) {
+                        SettingsRow("Confirm App Switching", symbol: "arrow.left.arrow.right", tint: .teal)
                     }
                 }
 
-                Section("iCloud") {
-                    Toggle("Sync Saved Apps", isOn: $iCloudSyncApps)
-                        .onChange(of: iCloudSyncApps) { enabled in
-                            if enabled { store.requestICloudSync() }
-                        }
+                Section {
+                    Toggle(isOn: $iCloudSyncApps.animation(HTMLAppMotion.fluid)) {
+                        SettingsRow("iCloud Sync", symbol: "icloud.fill", tint: .cyan)
+                    }
+                    .onChange(of: iCloudSyncApps) { enabled in
+                        if enabled { store.requestICloudSync() }
+                    }
                     if iCloudSyncApps {
-                        Toggle("Include Saved App Data", isOn: $iCloudSyncData)
-                            .onChange(of: iCloudSyncData) { _ in
-                                store.requestICloudSync()
-                            }
-                        Button("Sync Now") { store.requestICloudSync() }
-                        Text("iCloud sync requires a compatible signing profile. App permissions and credentials never sync.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-                Section("Storage") {
-                    NavigationLink {
-                        HTMLAppStorageOverview(apps: store.apps)
-                    } label: {
-                        Label("Storage", systemImage: "internaldrive")
-                    }
-                }
-
-                Section("Manage") {
-                    NavigationLink {
-                        GeneratedIntegrationsView().environmentObject(store)
-                    } label: {
-                        Label("Widgets & Background Tasks", systemImage: "square.grid.2x2")
+                        Toggle(isOn: $iCloudSyncData) {
+                            SettingsRow("Include App Data", symbol: "externaldrive.fill.badge.icloud", tint: .cyan)
+                        }
+                        .onChange(of: iCloudSyncData) { _ in store.requestICloudSync() }
+                        Button { store.requestICloudSync() } label: {
+                            SettingsRow("Sync Now", symbol: "arrow.triangle.2.circlepath", tint: .cyan)
+                        }
                     }
                     NavigationLink {
                         HTMLAppDataTransferView().environmentObject(store)
                     } label: {
-                        Label("Backup, Import & Transfer", systemImage: "square.and.arrow.up.on.square")
+                        SettingsRow("Backup, Import & Transfer", symbol: "square.and.arrow.up.on.square.fill", tint: .green)
                     }
-                    Toggle("Confirm App Switching", isOn: $askBeforeSwitch)
+                    NavigationLink {
+                        HTMLAppStorageOverview(apps: store.apps)
+                    } label: {
+                        SettingsRow("Storage", symbol: "internaldrive.fill", tint: .gray)
+                    }
+                } header: {
+                    Text("Sync & Backup")
+                } footer: {
+                    if iCloudSyncApps {
+                        Text("iCloud sync needs a compatible signing profile. Permissions and credentials never sync.")
+                    }
+                }
+
+                Section("Widgets & System") {
+                    NavigationLink {
+                        GeneratedIntegrationsView().environmentObject(store)
+                    } label: {
+                        SettingsRow("Widgets & Background Tasks", symbol: "square.grid.2x2.fill", tint: .green)
+                    }
+                    NavigationLink {
+                        RuntimeBehaviorSettingsView()
+                    } label: {
+                        SettingsRow("App Behavior", symbol: "slider.horizontal.3", tint: .orange)
+                    }
                 }
 
                 Section("Help") {
@@ -558,99 +744,39 @@ struct SettingsView: View {
                         onboardingComplete = false
                         dismiss()
                     } label: {
-                        Label("Guided Tutorial", systemImage: "questionmark.circle")
+                        SettingsRow("Guided Tutorial", symbol: "graduationcap.fill", tint: .indigo)
                     }
                     Button { showWhatsNew = true } label: {
-                        Label("What's New", systemImage: "sparkles.rectangle.stack")
+                        SettingsRow("What's New", symbol: "sparkles.rectangle.stack.fill", tint: .pink)
                     }
                 }
 
                 Section {
-                    DisclosureGroup("Advanced Settings") {
-                        Toggle("Close App with Face-Down Shake", isOn: $closeOnFlipShake)
-                        if closeOnFlipShake {
-                            HStack {
-                                Text("Shake Duration")
-                                Spacer()
-                                Text(shakeExitSeconds.formatted(.number.precision(.fractionLength(1))) + " s")
-                            }
-                            Slider(value: $shakeExitSeconds, in: 0.5...5.0, step: 0.1)
-                        }
-                        Picker("Online sources", selection: $sourcePolicy) {
-                            Text("Fresh online, saved offline").tag("networkFirst")
-                            Text("Network only").tag("networkOnly")
-                            Text("Standard browser cache").tag("standard")
-                        }
-                        Text("Fresh loading requests current data for fetch calls. HTMLApp refreshes HTTP caches during Library warmup. Network only disables saved remote-resource fallback. Reopen apps after changing this setting.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Toggle("Developer Mode", isOn: $developerMode)
-
-                        if developerMode {
-                            NavigationLink {
-                                ForgeDeveloperDiagnosticsView().environmentObject(store)
-                            } label: {
-                                Label("Diagnostics", systemImage: "ladybug")
-                            }
-                            NavigationLink {
-                                AIDebugTraceView()
-                            } label: {
-                                Label("AI Edit Logs", systemImage: "doc.text.magnifyingglass")
-                            }
-                            Toggle("Auto-Apply Website Updates", isOn: $autoApplyWebsiteUpdates)
-                            Stepper("Source Cache: \(sourceRefreshDays) Days",
-                                    value: $sourceRefreshDays, in: 1...30)
-                            Toggle("Full-Screen Home Screen Apps", isOn: $webClipFullScreen)
-                            Toggle("Precomposed App Icons", isOn: $webClipPrecomposed)
-                            Toggle("Allow JavaScript", isOn: $allowJavaScript)
-                            HStack {
-                                Text("Shake Fade Angle")
-                                Spacer()
-                                Text("\(Int(shakeFadeEndAngle))°")
-                            }
-                            Slider(value: $shakeFadeEndAngle, in: 20...180, step: 5)
-                            Button("Refresh External Sources") { refreshAll() }
-                                .disabled(working || store.apps.isEmpty)
-                            Button("Rebuild Saved Icons") { rebuildIcons() }
-                                .disabled(working || store.apps.isEmpty)
-                            Button("Clear Source Caches", role: .destructive) {
-                                SourceCache.shared.clearAll()
-                            }
-                            LabeledContent("Saved Apps", value: "\(store.apps.count)")
-                            LabeledContent("Folders", value: "\(store.folders.count)")
-                        }
+                    NavigationLink {
+                        DeveloperSettingsView().environmentObject(store)
+                    } label: {
+                        SettingsRow("Developer", symbol: "hammer.fill", tint: .gray,
+                                    detail: developerMode ? "On" : nil)
                     }
-                } footer: {
-                    Text("Less-used controls and developer tools stay here without cluttering everyday settings.")
-                }
-
-                Section {
-                    LabeledContent("Version", value: HTMLAppReleaseNotes.compiledVersion)
-                    if developerMode {
-                        LabeledContent("Source Build", value: HTMLAppReleaseNotes.compiledBuild)
-                        LabeledContent("Installed IPA", value: HTMLAppReleaseNotes.packagedVersion)
-                        LabeledContent("IPA Build", value: HTMLAppReleaseNotes.packagedBuild)
-                        if !previousOpenedVersion.isEmpty {
-                            LabeledContent("Updated From", value: previousOpenedVersion)
-                        }
-                        if !HTMLAppReleaseNotes.packagingMatchesCode {
-                            Label("Installed IPA metadata differs from the source version.",
-                                  systemImage: "exclamationmark.triangle.fill")
-                                .foregroundStyle(.orange)
-                        }
-                    }
+                    CompatLabeledContent("Version", value: HTMLAppReleaseNotes.compiledVersion)
                 } header: {
                     Text("About")
+                } footer: {
+                    if !HTMLAppReleaseNotes.packagingMatchesCode && developerMode {
+                        Label("Installed IPA metadata differs from the source version.", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundStyle(.orange)
+                    }
                 }
             }
-            .scrollContentBackground(.hidden)
-            .background(Color(uiColor: .systemGroupedBackground))
+            .listStyle(.insetGrouped)
             .navigationTitle("Settings")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { dismiss() }
                 }
             }
-            .overlay { if working { ProgressView().controlSize(.large) } }
+            .animation(HTMLAppMotion.fluid, value: iCloudSyncApps)
+            .animation(HTMLAppMotion.fluid, value: dictationEngine)
             .sheet(isPresented: $showWhatsNew) {
                 HTMLAppWhatsNewView(previousVersion: previousOpenedVersion.isEmpty ? nil : previousOpenedVersion) {
                     showWhatsNew = false
@@ -658,24 +784,263 @@ struct SettingsView: View {
             }
         }
     }
+}
 
-    private var librarySortDescription: String {
-        switch selectedSortMode {
+/// iOS-Settings-style row: tinted rounded icon, title and optional detail.
+struct SettingsRow: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    var detail: String?
+
+    init(_ title: String, symbol: String, tint: Color, detail: String? = nil) {
+        self.title = title
+        self.symbol = symbol
+        self.tint = tint
+        self.detail = detail
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(
+                    LinearGradient(colors: [tint, tint.opacity(0.78)], startPoint: .top, endPoint: .bottom),
+                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                )
+            Text(title)
+                .foregroundStyle(.primary)
+            if let detail {
+                Spacer(minLength: 8)
+                Text(detail).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 1)
+    }
+}
+
+private struct SettingsHeroCard: View {
+    let appCount: Int
+    let folderCount: Int
+    @State private var shimmer = false
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Image(systemName: "app.badge.checkmark.fill")
+                .font(.system(size: 30, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 62, height: 62)
+                .background(
+                    LinearGradient(colors: [.indigo, .purple, .pink.opacity(0.8)],
+                                   startPoint: shimmer ? .topLeading : .bottomLeading,
+                                   endPoint: shimmer ? .bottomTrailing : .topTrailing),
+                    in: RoundedRectangle(cornerRadius: 17, style: .continuous)
+                )
+                .shadow(color: .purple.opacity(0.3), radius: 10, y: 5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("HTMLApp").font(.title3.bold())
+                Text("\(appCount) app\(appCount == 1 ? "" : "s") · \(folderCount) folder\(folderCount == 1 ? "" : "s")")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .compatNumericTransition()
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .htmlGlassCard(cornerRadius: 24)
+        .padding(.vertical, 4)
+        .onAppear {
+            guard !HTMLAppMotion.reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 3).repeatForever(autoreverses: true)) { shimmer = true }
+        }
+    }
+}
+
+private struct LibrarySortingSettingsView: View {
+    @AppStorage("librarySortMode") private var librarySortModeRaw = LibrarySortMode.alphabeticalAZ.rawValue
+    @AppStorage("librarySortDateBasis") private var librarySortDateBasisRaw = LibrarySortDateBasis.modified.rawValue
+    @AppStorage("libraryFoldersOnTop") private var libraryFoldersOnTop = true
+    @AppStorage("libraryFavoritesOnTop") private var libraryFavoritesOnTop = true
+
+    private var mode: LibrarySortMode { LibrarySortMode(rawValue: librarySortModeRaw) ?? .alphabeticalAZ }
+    private var basisTitle: String { (LibrarySortDateBasis(rawValue: librarySortDateBasisRaw) ?? .modified).title }
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(LibrarySortMode.allCases) { option in
+                    Button {
+                        withAnimation(HTMLAppMotion.bouncy) { librarySortModeRaw = option.rawValue }
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    } label: {
+                        HStack {
+                            Text(option.title).foregroundStyle(.primary)
+                            Spacer()
+                            if option == mode {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                    }
+                }
+            } header: {
+                Text("Sort Apps")
+            } footer: {
+                Text(description)
+            }
+            if mode.usesDateBasis {
+                Section("Date") {
+                    Picker("Sort by Date", selection: $librarySortDateBasisRaw) {
+                        ForEach(LibrarySortDateBasis.allCases) { basis in
+                            Text(basis.title).tag(basis.rawValue)
+                        }
+                    }
+                }
+                .transition(.opacity)
+            }
+            Section("Grouping") {
+                Toggle("Folders First", isOn: $libraryFoldersOnTop)
+                Toggle("Favorites First", isOn: $libraryFavoritesOnTop)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Sorting")
+        .navigationBarTitleDisplayMode(.inline)
+        .animation(HTMLAppMotion.fluid, value: librarySortModeRaw)
+    }
+
+    private var description: String {
+        switch mode {
         case .alphabeticalAZ, .alphabeticalZA:
             return libraryFoldersOnTop
                 ? "Folders are grouped above apps, then names use the selected alphabetical order."
                 : "Folders and apps are mixed together and sorted by name."
         case .latestFirst:
-            return "The newest items appear first using \(sortDateBasisTitle.lowercased())."
+            return "The newest items appear first using \(basisTitle.lowercased())."
         case .latestLast:
-            return "The newest items appear last using \(sortDateBasisTitle.lowercased())."
+            return "The newest items appear last using \(basisTitle.lowercased())."
         case .recentlyOpened:
-            return "Recently used items appear first. Creating a new app counts as recent activity, so it appears at the top of the app ordering immediately."
+            return "Recently used apps appear first. New, received, imported and updated apps count as just opened, so they jump to the top."
         }
     }
+}
 
-    private var sortDateBasisTitle: String {
-        (LibrarySortDateBasis(rawValue: librarySortDateBasisRaw) ?? .modified).title
+private struct RuntimeBehaviorSettingsView: View {
+    @AppStorage("closeOnFlipShake") private var closeOnFlipShake = false
+    @AppStorage("htmlapp.shakeExitSeconds") private var shakeExitSeconds = 1.0
+    @AppStorage("htmlapp.sourcePolicy") private var sourcePolicy = "networkFirst"
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Close App with Face-Down Shake", isOn: $closeOnFlipShake.animation(HTMLAppMotion.fluid))
+                if closeOnFlipShake {
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text("Shake Duration")
+                            Spacer()
+                            Text(shakeExitSeconds.formatted(.number.precision(.fractionLength(1))) + " s")
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Slider(value: $shakeExitSeconds, in: 0.5...5.0, step: 0.1)
+                    }
+                }
+            } header: {
+                Text("Closing Apps")
+            } footer: {
+                Text("Turn the phone face down and shake it to leave a running app.")
+            }
+            Section {
+                Picker("Online Sources", selection: $sourcePolicy) {
+                    Text("Fresh online, saved offline").tag("networkFirst")
+                    Text("Network only").tag("networkOnly")
+                    Text("Standard browser cache").tag("standard")
+                }
+            } header: {
+                Text("Network")
+            } footer: {
+                Text("Fresh loading requests current data and keeps a copy for offline use. Network only disables the offline fallback. Reopen apps after changing this.")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("App Behavior")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct DeveloperSettingsView: View {
+    @EnvironmentObject private var store: AppStore
+    @AppStorage("developerMode") private var developerMode = false
+    @AppStorage("htmlapp.shakeFadeEndAngle") private var shakeFadeEndAngle = 70.0
+    @AppStorage("sourceRefreshDays") private var sourceRefreshDays = 3
+    @AppStorage("autoApplyWebsiteUpdates") private var autoApplyWebsiteUpdates = false
+    @AppStorage("webClipFullScreen") private var webClipFullScreen = true
+    @AppStorage("webClipPrecomposed") private var webClipPrecomposed = false
+    @AppStorage("allowJavaScript") private var allowJavaScript = true
+    @AppStorage("htmlapp.previousOpenedVersion") private var previousOpenedVersion = ""
+    @State private var working = false
+
+    var body: some View {
+        List {
+            Section {
+                Toggle("Developer Mode", isOn: $developerMode.animation(HTMLAppMotion.fluid))
+            } footer: {
+                Text("Shows AI logs, timings, diagnostics and build details.")
+            }
+            if developerMode {
+                Section("Tools") {
+                    NavigationLink {
+                        ForgeDeveloperDiagnosticsView().environmentObject(store)
+                    } label: {
+                        Label("Diagnostics", systemImage: "ladybug")
+                    }
+                    NavigationLink {
+                        AIDebugTraceView()
+                    } label: {
+                        Label("AI Edit Logs", systemImage: "doc.text.magnifyingglass")
+                    }
+                }
+                Section("Websites & Sources") {
+                    Toggle("Auto-Apply Website Updates", isOn: $autoApplyWebsiteUpdates)
+                    Stepper("Source Cache: \(sourceRefreshDays) Days", value: $sourceRefreshDays, in: 1...30)
+                    Button("Refresh External Sources") { refreshAll() }
+                        .disabled(working || store.apps.isEmpty)
+                    Button("Clear Source Caches", role: .destructive) { SourceCache.shared.clearAll() }
+                }
+                Section("Home Screen & Runtime") {
+                    Toggle("Full-Screen Home Screen Apps", isOn: $webClipFullScreen)
+                    Toggle("Precomposed App Icons", isOn: $webClipPrecomposed)
+                    Toggle("Allow JavaScript", isOn: $allowJavaScript)
+                    VStack(alignment: .leading) {
+                        HStack {
+                            Text("Shake Fade Angle")
+                            Spacer()
+                            Text("\(Int(shakeFadeEndAngle))°").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        Slider(value: $shakeFadeEndAngle, in: 20...180, step: 5)
+                    }
+                    Button("Rebuild Saved Icons") { rebuildIcons() }
+                        .disabled(working || store.apps.isEmpty)
+                }
+                Section("Build") {
+                    CompatLabeledContent("Source Build", value: HTMLAppReleaseNotes.compiledBuild)
+                    CompatLabeledContent("Installed IPA", value: HTMLAppReleaseNotes.packagedVersion)
+                    CompatLabeledContent("IPA Build", value: HTMLAppReleaseNotes.packagedBuild)
+                    if !previousOpenedVersion.isEmpty {
+                        CompatLabeledContent("Updated From", value: previousOpenedVersion)
+                    }
+                    CompatLabeledContent("Saved Apps", value: "\(store.apps.count)")
+                    CompatLabeledContent("Folders", value: "\(store.folders.count)")
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Developer")
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if working { ProgressView().controlSize(.large) } }
     }
 
     private func refreshAll() {
@@ -695,4 +1060,3 @@ struct SettingsView: View {
         }
     }
 }
-

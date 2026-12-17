@@ -149,7 +149,7 @@ private struct HTMLAppNativeControlsForm: View {
     let finish: ([String: Any]?) -> Void
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(spacing: 12) {
                     ForEach($fields) { field in
@@ -164,12 +164,13 @@ private struct HTMLAppNativeControlsForm: View {
                 .padding()
                 .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
+            .compatScrollDismissesKeyboard()
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                ViewThatFits(in: .horizontal) {
+                CompatViewThatFits(in: .horizontal) {
                     HStack(spacing: 12) { actions }
+                } compact: {
                     VStack(spacing: 8) { actions }
                 }
                 .frame(maxWidth: 600)

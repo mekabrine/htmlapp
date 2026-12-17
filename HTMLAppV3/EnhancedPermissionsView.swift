@@ -22,7 +22,7 @@ struct EnhancedAppPermissionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     HStack(spacing: 14) {
@@ -74,8 +74,8 @@ struct EnhancedAppPermissionsView: View {
                 }
 
                 Section("Developer · App Data") {
-                    LabeledContent("Portable data", value: ByteCountFormatter.string(fromByteCount: Int64((try? HTMLAppPortableDataStore.fileURL(appID: app.id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), countStyle: .file))
-                    LabeledContent("SQLite data", value: ByteCountFormatter.string(fromByteCount: Int64((try? HTMLAppDocumentDatabase.databaseURL(appID: app.id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), countStyle: .file))
+                    CompatLabeledContent("Portable data", value: ByteCountFormatter.string(fromByteCount: Int64((try? HTMLAppPortableDataStore.fileURL(appID: app.id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), countStyle: .file))
+                    CompatLabeledContent("SQLite data", value: ByteCountFormatter.string(fromByteCount: Int64((try? HTMLAppDocumentDatabase.databaseURL(appID: app.id).resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0), countStyle: .file))
                     Button("Manage Storage") { showingStorageManagement = true }
                 }
                 Section {

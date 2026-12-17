@@ -53,15 +53,29 @@ final class AgenticBrowserResearch: ObservableObject {
         return "I’m checking the web without exposing private app data or treating search snippets as verified documentation."
     }
 
+    private var currentRun: Task<String, Error>?
+    private var skipRequested = false
+
+    /// Ends the current web research early. Forge continues building with
+    /// whatever was already learned (often nothing), which keeps generation
+    /// usable on slow or flaky connections.
+    func skip() {
+        guard isBrowsing else { return }
+        skipRequested = true
+        status = "Skipping web research…"
+        currentRun?.cancel()
+    }
+
     func research(for request: String, attachments: [ForgeAttachment] = []) async -> String {
         let config = AISettingsStore.configuration(for: .research)
         guard config.isConfigured else { return "" }
         isBrowsing = true
+        skipRequested = false
         completedPages = []
         status = "Planning web research…"
         defer {
             isBrowsing = false
-
+            currentRun = nil
         }
 
         do {
@@ -75,20 +89,33 @@ final class AgenticBrowserResearch: ObservableObject {
             \(references)
             Use these references and any attached images to identify implementation questions worth verifying. Look up relevant official API/library documentation when it helps. Do not search for private filenames, personal document contents, identifiers, secrets, or quotations from attachments; use generic technical queries. Never upload attachments to search engines or websites.
             """
-            let report = try await ForgeAttachmentContext.$images.withValue(attachments) {
-                try await WebResearchAgent.run(request: enrichedRequest, config: config, attachmentResearch: !attachments.isEmpty, status: { [weak self] message in
-                self?.status = message
-            }, pageRead: { [weak self] url, size in
-                guard let self else { return }
-                self.completedPages.append(ForgeResearchPage(id: url, host: URL(string: url)?.host ?? "Website", bytes: size))
-                })
+            let run = Task { @MainActor [weak self] () throws -> String in
+                try await ForgeAttachmentContext.$images.withValue(attachments) {
+                    try await WebResearchAgent.run(request: enrichedRequest, config: config, attachmentResearch: !attachments.isEmpty, status: { [weak self] message in
+                        self?.status = message
+                    }, pageRead: { [weak self] url, size in
+                        guard let self else { return }
+                        self.completedPages.append(ForgeResearchPage(id: url, host: URL(string: url)?.host ?? "Website", bytes: size))
+                    })
+                }
+            }
+            currentRun = run
+            let report = try await withTaskCancellationHandler {
+                try await run.value
+            } onCancel: {
+                run.cancel()
             }
             lastReport = report
             status = "Web research finished"
             return report
         } catch {
             lastReport = ""
-            status = "Web research unavailable"
+            if skipRequested {
+                status = "Web research skipped"
+                AIDebugTraceStore.shared.append("FORGE SKIP", "Web research was skipped by the user.")
+            } else {
+                status = "Web research unavailable"
+            }
             return ""
         }
     }

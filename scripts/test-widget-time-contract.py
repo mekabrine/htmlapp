@@ -27,5 +27,8 @@ assert 'HTMLAppWidgetSnapshot.timeFormats.contains(timeFormat)' in bridge
 assert 'if #available(iOS 18.0, *)' in widget and 'allowedFields: fields' in widget
 assert '.multilineTextAlignment(.center)' in widget and '.padding(.horizontal, 10)' in widget
 assert 'maxElements' in bridge and 'liveSelectedTimeUnits' in bridge
-assert 'CUSTOM WIDGET DESIGN (schemaVersion 2)' in read('HTMLAppV3/ForgeBackendContract.swift')
+# The widget design contract is always sent to Forge, independent of backends.
+contract = read('HTMLAppV3/ForgeWidgetDesignContract.swift')
+assert 'ELEMENT TREES (schemaVersion 3)' in contract and 'DYNAMIC WIDGET TIME CONTRACT' in contract
+assert 'ForgeWidgetDesignContract.instructions' in read('HTMLAppV3/AIGenerationService.swift')
 print('PASS: custom widget validation, transport, native formatting and family renderer wiring')

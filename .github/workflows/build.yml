@@ -190,7 +190,7 @@ jobs:
           test -n "$VERSION" && test -n "$BUILD_NUMBER"
           echo "Building source release $VERSION ($BUILD_NUMBER)"
           echo "Building HTMLApp marketing version $VERSION (source revision $BUILD_NUMBER)"
-          xcodebuild             -project "HTMLApp.xcodeproj"             -scheme "HTMLApp"             -configuration Release             -sdk iphoneos             -destination "generic/platform=iOS"             -derivedDataPath "$PWD/DerivedData"             IPHONEOS_DEPLOYMENT_TARGET=16.0             TARGETED_DEVICE_FAMILY="1,2"             SUPPORTS_MACCATALYST=NO             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             MARKETING_VERSION="$VERSION"             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"             SKIP_INSTALL=NO             build
+          xcodebuild             -project "HTMLApp.xcodeproj"             -scheme "HTMLApp"             -configuration Release             -sdk iphoneos             -destination "generic/platform=iOS"             -derivedDataPath "$PWD/DerivedData"             TARGETED_DEVICE_FAMILY="1,2"             SUPPORTS_MACCATALYST=NO             CODE_SIGNING_ALLOWED=NO             CODE_SIGNING_REQUIRED=NO             CODE_SIGN_IDENTITY=""             MARKETING_VERSION="$VERSION"             CURRENT_PROJECT_VERSION="$BUILD_NUMBER"             SKIP_INSTALL=NO             build
 
       - name: Repair and validate built app and widget version metadata
         shell: bash
@@ -262,6 +262,10 @@ jobs:
           cp -R Payload TrollStorePayload
           ldid -SHTMLApp/HTMLApp.entitlements "TrollStorePayload/HTMLApp.app/HTMLApp"
           ldid -SHTMLAppWidgets/HTMLAppWidgets.entitlements "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppWidgets.appex/HTMLAppWidgets"
+          # The iOS 16+ Whisper framework is embedded but loaded only at runtime.
+          if [ -f "TrollStorePayload/HTMLApp.app/Frameworks/HTMLAppWhisper.framework/HTMLAppWhisper" ]; then
+            ldid -S "TrollStorePayload/HTMLApp.app/Frameworks/HTMLAppWhisper.framework/HTMLAppWhisper"
+          fi
           for path in "TrollStorePayload/HTMLApp.app/HTMLApp" "TrollStorePayload/HTMLApp.app/PlugIns/HTMLAppWidgets.appex/HTMLAppWidgets"; do
             ldid -e "$path" > "$path.entitlements.check"
             plutil -lint "$path.entitlements.check"

@@ -1,6 +1,6 @@
 # HTMLApp
 
-HTMLApp is an iOS 16+ app for creating, saving, running, editing, and privately sharing single-file HTML mini apps on iPhone and iPad.
+HTMLApp is an iOS 15+ app (Liquid Glass on iOS 26 and later) for creating, saving, running, editing, and privately sharing single-file HTML mini apps on iPhone and iPad.
 
 ## Current features
 

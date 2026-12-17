@@ -551,7 +551,7 @@ struct WebsiteImportView: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section("Website URL") {
                     TextField("https://example.com", text: $url)

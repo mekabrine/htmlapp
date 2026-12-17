@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.9.39"
-    static let compiledBuild = "144"
+    static let compiledVersion = "1.10.0"
+    static let compiledBuild = "145"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,9 +33,36 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "forge-skill-export", title: "Forge skill file export",
-                  description: "Save the actual AI Builder Skill Markdown file to Files or share it directly, instead of exporting an internal file URL on older iOS versions.",
-                  symbol: "doc.badge.arrow.up", tint: .blue)
+            Entry(id: "ios15-liquid-glass", title: "Runs on iOS 15 and up",
+                  description: "HTMLApp now works on iOS 15 through iOS 27, with Liquid Glass controls on iOS 26 and later.",
+                  symbol: "iphone.gen3", tint: .blue),
+            Entry(id: "forge-skip-steps", title: "Skip slow steps",
+                  description: "While Forge builds, tap Skip on web research, API checks, the UI redesign, icon, artwork or app checks to keep going on a slow connection.",
+                  symbol: "forward.fill", tint: .orange),
+            Entry(id: "forge-picks-style", title: "Forge picks the look",
+                  description: "Forge now designs a strong visual style on its own, so you go straight from your idea to your app.",
+                  symbol: "wand.and.stars", tint: .purple),
+            Entry(id: "voice-edits-autosave", title: "Voice edits save themselves",
+                  description: "Edits you speak to a running app save automatically, with Undo. Edit with AI still lets you preview before saving.",
+                  symbol: "mic.fill", tint: .pink),
+            Entry(id: "nearby-updates", title: "Nearby Transfer can update apps",
+                  description: "Sending an app to someone who already has it offers to update their copy and keep their data. Transfers now show live progress.",
+                  symbol: "dot.radiowaves.left.and.right", tint: .cyan),
+            Entry(id: "rich-live-activities", title: "Richer widgets and Live Activities",
+                  description: "Forge can design order-tracker style Live Activities and widgets with logos, steppers, delivery tracks, badges and alerts.",
+                  symbol: "rectangle.3.group.fill", tint: .green),
+            Entry(id: "forge-dynamic-island", title: "New Forge Dynamic Island",
+                  description: "See Forge's current stage, a step tracker, elapsed time and progress in the Dynamic Island and on the Lock Screen.",
+                  symbol: "sparkles", tint: .indigo),
+            Entry(id: "library-polish", title: "Smoother Library",
+                  description: "The grid adapts to any screen and rotation without cutting off apps, and new, received or updated apps jump to the top of Recently Used.",
+                  symbol: "square.grid.2x2.fill", tint: .blue),
+            Entry(id: "settings-onboarding", title: "New Settings and tutorial",
+                  description: "Settings are grouped by what you do, and the tutorial now teaches everything HTMLApp can do.",
+                  symbol: "gearshape.fill", tint: .gray),
+            Entry(id: "raw-export-icon", title: "Smaller code exports",
+                  description: "Export Raw Code can leave out the embedded icon to make the file smaller.",
+                  symbol: "doc.text", tint: .teal)
         ]
     }
 }
@@ -48,7 +75,7 @@ struct HTMLAppWhatsNewView: View {
     private var updates: [HTMLAppReleaseNotes.Entry] { HTMLAppReleaseNotes.entries(for: version) }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     VStack(alignment: .leading, spacing: 10) {

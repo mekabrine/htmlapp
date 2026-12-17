@@ -15,7 +15,7 @@ struct WebsiteSourcesView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Group {
                 if records.isEmpty {
                     ContentUnavailableViewCompat(

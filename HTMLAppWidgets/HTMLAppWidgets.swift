@@ -179,6 +179,7 @@ struct HTMLAppWidgetView: View {
     private var widgetContent: some View {
         if let content = snapshot.customContent(for: family.storageName) {
             HTMLAppWidgetElementView(node: content, snapshot: snapshot, date: entry.date)
+                .environment(\.htmlAppWidgetAppID, entry.definition.appID)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
                 .font(.caption)
@@ -663,7 +664,21 @@ struct HTMLAppWidgetTimerText: View {
 
 /// Recursive value views are type-erased at each node to bound Swift's generic
 /// type graph. Input is validated to 96 nodes / six levels at publication.
+private struct HTMLAppWidgetAppIDKey: EnvironmentKey {
+    static let defaultValue = ""
+}
+
+extension EnvironmentValues {
+    /// The saved app whose widget or Live Activity is rendering; used to
+    /// resolve named images published by that app.
+    var htmlAppWidgetAppID: String {
+        get { self[HTMLAppWidgetAppIDKey.self] }
+        set { self[HTMLAppWidgetAppIDKey.self] = newValue }
+    }
+}
+
 struct HTMLAppWidgetElementView: View {
+    @Environment(\.htmlAppWidgetAppID) private var appID
     let node: HTMLAppWidgetElement
     let snapshot: HTMLAppWidgetSnapshot
     let date: Date
@@ -726,7 +741,16 @@ struct HTMLAppWidgetElementView: View {
             .minimumScaleFactor(CGFloat(node.minimumScale ?? 0.5))
             .multilineTextAlignment(textAlignment))
         if let hex = node.foregroundHex { view = AnyView(view.foregroundStyle(Color(htmlAppHex: hex))) }
+        if node.textCase == "uppercase" { view = AnyView(view.textCase(.uppercase)) }
+        else if node.textCase == "lowercase" { view = AnyView(view.textCase(.lowercase)) }
+        if let kerning = node.kerning { view = AnyView(view.kerning(CGFloat(kerning))) }
+        if node.italic == true { view = AnyView(view.italic()) }
+        if node.strikethrough == true { view = AnyView(view.strikethrough()) }
+        if node.monospacedDigit == true { view = AnyView(view.monospacedDigit()) }
+        if node.numeric == true, #available(iOS 17.0, *) { view = AnyView(view.contentTransition(.numericText())) }
+        if node.accentable == true { view = AnyView(view.widgetAccentable()) }
         view = AnyView(view.padding(CGFloat(node.padding ?? 0)))
+        if let ratio = node.aspectRatio { view = AnyView(view.aspectRatio(CGFloat(ratio), contentMode: .fit)) }
         if node.width != nil || node.height != nil {
             view = AnyView(view.frame(width: node.width.map { CGFloat($0) }, height: node.height.map { CGFloat($0) }, alignment: alignment))
         }
@@ -735,10 +759,21 @@ struct HTMLAppWidgetElementView: View {
             view = AnyView(view.overlay(RoundedRectangle(cornerRadius: CGFloat(node.cornerRadius ?? 0))
                 .stroke(Color(htmlAppHex: hex), lineWidth: CGFloat(node.borderWidth ?? 1))))
         }
-        if let hex = node.backgroundHex {
-            view = AnyView(view.background(RoundedRectangle(cornerRadius: CGFloat(node.cornerRadius ?? 0)).fill(Color(htmlAppHex: hex))))
+        if let colors = node.gradientColors {
+            view = AnyView(view.background(RoundedRectangle(cornerRadius: CGFloat(node.cornerRadius ?? 0), style: .continuous)
+                .fill(LinearGradient(colors: colors.map { Color(htmlAppHex: $0) },
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))))
+        } else if let hex = node.backgroundHex {
+            view = AnyView(view.background(RoundedRectangle(cornerRadius: CGFloat(node.cornerRadius ?? 0), style: .continuous).fill(Color(htmlAppHex: hex))))
         }
-        if let radius = node.cornerRadius { view = AnyView(view.clipShape(RoundedRectangle(cornerRadius: CGFloat(radius)))) }
+        if let radius = node.cornerRadius { view = AnyView(view.clipShape(RoundedRectangle(cornerRadius: CGFloat(radius), style: .continuous))) }
+        if let radius = node.shadowRadius {
+            view = AnyView(view.shadow(color: Color(htmlAppHex: node.shadowHex ?? "#00000059"), radius: CGFloat(radius), x: 0, y: CGFloat(radius) / 3))
+        }
+        if let degrees = node.rotation { view = AnyView(view.rotationEffect(.degrees(degrees))) }
+        if node.offsetX != nil || node.offsetY != nil {
+            view = AnyView(view.offset(x: CGFloat(node.offsetX ?? 0), y: CGFloat(node.offsetY ?? 0)))
+        }
         if let opacity = node.opacity { view = AnyView(view.opacity(opacity)) }
         if let label = node.accessibilityLabel { view = AnyView(view.accessibilityLabel(label)) }
         view = AnyView(view.animation(.easeInOut(duration: 0.35), value: node))
@@ -761,10 +796,14 @@ struct HTMLAppWidgetElementView: View {
             let mode: SymbolRenderingMode = node.symbolRenderingMode == "multicolor" ? .multicolor : node.symbolRenderingMode == "hierarchical" ? .hierarchical : node.symbolRenderingMode == "palette" ? .palette : .monochrome
             return AnyView(Image(systemName: UIImage(systemName: symbol) == nil ? "questionmark.circle" : symbol).symbolRenderingMode(mode))
         case "image":
+            let fill = node.contentMode == "fill"
+            if let name = node.imageName, let image = HTMLAppWidgetImageStore.image(appID: appID, name: name) {
+                return AnyView(Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit))
+            }
             let encoded = node.imageBase64 ?? snapshot.imageBase64 ?? ""
             let raw = encoded.components(separatedBy: ",").last ?? encoded
             if let data = Data(base64Encoded: raw), let image = UIImage(data: data), image.size.width <= 4096, image.size.height <= 4096 {
-                return AnyView(Image(uiImage: image).resizable().scaledToFit())
+                return AnyView(Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit))
             }
             return AnyView(Image(systemName: "photo"))
         case "progress", "ring":
@@ -772,6 +811,19 @@ struct HTMLAppWidgetElementView: View {
         case "lineChart", "barChart", "waveform", "gauge", "segmentedMeter", "route", "path", "gradient":
             return AnyView(HTMLAppRichWidgetElement(node: node, progress: snapshot.progress ?? 0,
                                                    accent: snapshot.accentHex ?? "#65A9FF"))
+        case "stepper", "track":
+            return AnyView(HTMLAppWidgetJourneyElement(node: node, snapshot: snapshot, accent: color))
+        case "badge":
+            return AnyView(Text(label)
+                .font(.caption2.weight(.bold))
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Capsule().fill(Color(htmlAppHex: node.backgroundHex ?? snapshot.accentHex ?? "#65A9FF").opacity(node.backgroundHex == nil ? 0.22 : 1))))
+        case "label":
+            let symbol = node.systemSymbol ?? snapshot.systemSymbol ?? "circle"
+            return AnyView(HStack(spacing: CGFloat(node.spacing ?? 4)) {
+                Image(systemName: UIImage(systemName: symbol) == nil ? "questionmark.circle" : symbol)
+                Text(label)
+            })
         case "circle": return AnyView(Circle().fill(color))
         case "rectangle": return AnyView(Rectangle().fill(color))
         case "capsule": return AnyView(Capsule().fill(color))

@@ -31,7 +31,7 @@ struct AllHTMLAppsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Group {
                 if store.apps.isEmpty {
                     ContentUnavailableViewCompat(
@@ -90,7 +90,7 @@ struct AllHTMLAppsView: View {
                         }
                     }
                     .listStyle(.plain)
-                    .scrollContentBackground(.hidden)
+                    .compatScrollContentBackgroundHidden()
                 }
             }
             .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())

@@ -202,7 +202,7 @@ struct AIConfigurationSettingsView: View {
                         Text(effort.title).tag(effort.rawValue)
                     }
                 }
-                LabeledContent("Apple Intelligence") {
+                CompatLabeledContent("Apple Intelligence") {
                     Text(HTMLAppOfflineForge.availabilityMessage == nil ? "Ready on this device" : "Unavailable")
                         .foregroundStyle(HTMLAppOfflineForge.availabilityMessage == nil ? Color.green : Color.secondary)
                 }
@@ -215,8 +215,7 @@ struct AIConfigurationSettingsView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("What kinds of designs do you like?")
                         .font(.subheadline.weight(.medium))
-                    TextField("e.g. Detailed, classic and warm — or very simple", text: $appearancePreference, axis: .vertical)
-                        .lineLimit(2...4)
+                    CompatMultilineTextField("e.g. Detailed, classic and warm — or very simple", text: $appearancePreference, lines: 2...4)
                         .textInputAutocapitalization(.sentences)
                     Text("Optional. The AI chooses the actual theme, colors, animations and icon for each new app.")
                         .font(.caption).foregroundStyle(.secondary)

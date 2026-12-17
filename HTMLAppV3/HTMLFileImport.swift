@@ -63,7 +63,7 @@ struct ImportFileChoiceView: View {
     let cancel: () -> Void
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List(files.indices, id: \.self) { index in
                 let file = files[index]
                 Button(file.lastPathComponent) { choose(file) }
@@ -82,7 +82,7 @@ struct ImportHTMLDestinationView: View {
     @State private var working = false
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
                     Button { installNew() } label: {

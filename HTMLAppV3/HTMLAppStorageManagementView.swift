@@ -20,12 +20,12 @@ struct HTMLAppStorageManagementView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             List {
                 Section {
-                    LabeledContent("Saved key/value data", value: ByteCountFormatter.string(fromByteCount: Int64(values.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count }), countStyle: .file))
-                    LabeledContent("SQLite database", value: ByteCountFormatter.string(fromByteCount: size(HTMLAppDocumentDatabase.databaseURL(appID: app.id)), countStyle: .file))
-                    LabeledContent("Portable data file", value: ByteCountFormatter.string(fromByteCount: size(HTMLAppPortableDataStore.fileURL(appID: app.id)), countStyle: .file))
+                    CompatLabeledContent("Saved key/value data", value: ByteCountFormatter.string(fromByteCount: Int64(values.reduce(0) { $0 + $1.key.utf8.count + $1.value.utf8.count }), countStyle: .file))
+                    CompatLabeledContent("SQLite database", value: ByteCountFormatter.string(fromByteCount: size(HTMLAppDocumentDatabase.databaseURL(appID: app.id)), countStyle: .file))
+                    CompatLabeledContent("Portable data file", value: ByteCountFormatter.string(fromByteCount: size(HTMLAppPortableDataStore.fileURL(appID: app.id)), countStyle: .file))
                 } header: { Text("App Data Storage") } footer: {
                     Text("Storage totals cover HTMLApp's portable data and SQLite files. WKWebView localStorage, IndexedDB and cached media are not included.")
                 }

@@ -106,7 +106,12 @@ enum HTMLAppLiveActivityService {
             staleDate: args["staleDateMs"] is NSNull ? nil : staleMs.map { Date(timeIntervalSince1970: $0 / 1000) } ?? previous?.staleDate,
             timeRange: range, display: display, timeFormat: format,
             pausedRemaining: args["timeRange"] != nil || args["primaryDeadlineMs"] != nil ? nil : previous?.pausedRemaining,
-            pausedElapsed: args["timeRange"] != nil || args["primaryDeadlineMs"] != nil ? nil : previous?.pausedElapsed
+            pausedElapsed: args["timeRange"] != nil || args["primaryDeadlineMs"] != nil ? nil : previous?.pausedElapsed,
+            keylineHex: {
+                let candidate = clip(args["keylineHex"], max: 7)
+                return candidate.range(of: #"^#[0-9A-Fa-f]{6}$"#, options: .regularExpression) != nil
+                    ? candidate : previous?.keylineHex
+            }()
         )
     }
 
@@ -159,11 +164,13 @@ enum HTMLAppLiveActivityService {
             title: clip(args["title"], max: 75),
             systemSymbol: symbol(args["systemSymbol"])
         )
+        try storeImages(appID: appID, args: args)
         let state = try content(args)
         try validatePayload(attributes: attrs, state: state)
         let activity = try Activity.request(
             attributes: attrs,
-            content: ActivityContent(state: state, staleDate: state.staleDate),
+            content: ActivityContent(state: state, staleDate: state.staleDate,
+                                     relevanceScore: relevance(args)),
             pushType: nil
         )
         return ["id": id, "activityID": activity.id, "started": true]
@@ -172,10 +179,38 @@ enum HTMLAppLiveActivityService {
     static func update(appID: String, args: [String: Any]) async throws -> [String: Any] {
         guard let id = validID(args["id"]) else { throw Failure.badArguments }
         guard let activity = matching(appID: appID, id: id) else { throw Failure.notFound }
+        try storeImages(appID: appID, args: args)
         let state = try content(args, previous: activity.content.state)
         try validatePayload(attributes: activity.attributes, state: state)
-        await activity.update(ActivityContent(state: state, staleDate: state.staleDate))
-        return ["id": id, "updated": true]
+        let content = ActivityContent(state: state, staleDate: state.staleDate, relevanceScore: relevance(args))
+        if let alert = alertConfiguration(args["alert"]) {
+            // Lights the screen and shows the expanded presentation, like an
+            // "Order ready" moment. iOS rate-limits alerts.
+            await activity.update(content, alertConfiguration: alert)
+        } else {
+            await activity.update(content)
+        }
+        return ["id": id, "updated": true, "alerted": args["alert"] != nil]
+    }
+
+    private static func storeImages(appID: String, args: [String: Any]) throws {
+        guard args["images"] != nil, appID != "PREVIEW" else { return }
+        try HTMLAppWidgetImageStore.save(appID: appID, images: args["images"])
+    }
+
+    private static func relevance(_ args: [String: Any]) -> Double {
+        let score = (args["relevanceScore"] as? NSNumber)?.doubleValue ?? 0
+        return score.isFinite ? min(100, max(0, score)) : 0
+    }
+
+    private static func alertConfiguration(_ raw: Any?) -> AlertConfiguration? {
+        guard let object = raw as? [String: Any] else { return nil }
+        let title = clip(object["title"], max: 60)
+        let body = clip(object["body"], max: 120)
+        guard !title.isEmpty || !body.isEmpty else { return nil }
+        return AlertConfiguration(title: LocalizedStringResource(stringLiteral: title),
+                                  body: LocalizedStringResource(stringLiteral: body),
+                                  sound: .default)
     }
 
     private static func validatePayload(attributes: HTMLAppLiveActivityAttributes,
@@ -188,8 +223,20 @@ enum HTMLAppLiveActivityService {
     static func end(appID: String, args: [String: Any]) async throws -> [String: Any] {
         guard let id = validID(args["id"]) else { throw Failure.badArguments }
         guard let activity = matching(appID: appID, id: id) else { throw Failure.notFound }
-        await activity.end(ActivityContent(state: activity.content.state, staleDate: nil),
-                           dismissalPolicy: .immediate)
+        // A final state (e.g. "Picked up — enjoy!") can stay on the Lock Screen
+        // for a while before iOS removes it.
+        let hasFinalState = args.keys.contains { !["id", "dismissal", "dismissAfterSeconds"].contains($0) }
+        let state = hasFinalState ? try content(args, previous: activity.content.state) : activity.content.state
+        if hasFinalState { try validatePayload(attributes: activity.attributes, state: state) }
+        let policy: ActivityUIDismissalPolicy
+        switch args["dismissal"] as? String {
+        case "default": policy = .default
+        case "after":
+            let seconds = min(max((args["dismissAfterSeconds"] as? NSNumber)?.doubleValue ?? 900, 1), 14_400)
+            policy = .after(Date().addingTimeInterval(seconds.isFinite ? seconds : 900))
+        default: policy = .immediate
+        }
+        await activity.end(ActivityContent(state: state, staleDate: nil), dismissalPolicy: policy)
         return ["id": id, "ended": true]
     }
 }

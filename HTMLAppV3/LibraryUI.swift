@@ -59,6 +59,7 @@ struct LibraryView: View {
     @State private var permissionsApp: SavedHTMLApp?
     @State private var storageManagementApp: SavedHTMLApp?
     @State private var refreshingID: String?
+    @State private var rawExportApp: SavedHTMLApp?
 
     @State private var showNewFolder = false
     @State private var newFolderName = ""
@@ -82,11 +83,10 @@ struct LibraryView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $folderPath) {
+        CompatPathNavigationStack(path: $folderPath) {
             libraryPage(folderID: nil)
-                .navigationDestination(for: LibraryFolder.self) { folder in
-                    libraryPage(folderID: folder.id)
-                }
+        } destination: { folder in
+            libraryPage(folderID: folder.id)
         }
         .overlay(alignment: .topLeading) {
             if folderPath.isEmpty {
@@ -136,7 +136,7 @@ struct LibraryView: View {
             HTMLAppBackendView(app: app).environmentObject(store)
         }
         .sheet(item: $editHistoryApp) { app in
-            NavigationStack {
+            CompatNavigationStack {
                 List {
                     NavigationLink("What Forge Remembers") { ForgeConversationLogView(appID: app.id) }
                     let history = store.editHistory(for: app)
@@ -189,7 +189,7 @@ struct LibraryView: View {
             }
         }
         .fullScreenCover(item: $nearbyTransferRoute) { route in
-            NavigationStack {
+            CompatNavigationStack {
                 NearbyAppTransferView(appIDs: route.appIDs)
                     .environmentObject(store)
                     .htmlAppFirstUseToasts()
@@ -342,7 +342,7 @@ struct LibraryView: View {
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: {
-            if let app = pendingDelete, HTMLAppBackendStore.link(for: app.id) != nil {
+            if HTMLAppBackendFeature.enabled, let app = pendingDelete, HTMLAppBackendStore.link(for: app.id) != nil {
                 Text("This also deletes the linked VPS backend and its data. If offline, HTMLApp will retry when it runs online.")
             } else {
                 Text("This removes the saved app, its folder links, and its local data.")
@@ -364,6 +364,25 @@ struct LibraryView: View {
         } message: {
             Text("The folder itself will be deleted. Its app links and nested folders will be moved up one level, so no app data is copied or lost.")
         }
+        .confirmationDialog(
+            "Include the app icon?",
+            isPresented: Binding(get: { rawExportApp != nil }, set: { if !$0 { rawExportApp = nil } }),
+            titleVisibility: .visible,
+            presenting: rawExportApp
+        ) { app in
+            let sizes = store.rawExportSizes(app)
+            Button("Remove Icon — \(byteLabel(sizes.withoutIcon))") {
+                store.exportHTML(app, includeIcon: false)
+                rawExportApp = nil
+            }
+            Button("Keep Icon — \(byteLabel(sizes.withIcon))") {
+                store.exportHTML(app, includeIcon: true)
+                rawExportApp = nil
+            }
+            Button("Cancel", role: .cancel) { rawExportApp = nil }
+        } message: { _ in
+            Text("The icon is embedded in the HTML file. Removing it makes the file smaller; the app keeps working and HTMLApp makes a new icon if it's imported again.")
+        }
         .alert(
             "HTMLApp",
             isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })
@@ -374,17 +393,28 @@ struct LibraryView: View {
         }
         .overlay(alignment: .bottom) {
             if let notice = store.notice {
-                Text(notice)
+                Label(notice, systemImage: "checkmark.circle.fill")
                     .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial, in: Capsule())
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .htmlGlassCapsule()
+                    .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
+                    .padding(.horizontal, 24)
                     .padding(.bottom, 18)
+                    .id(notice)
+                    .transition(.move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.92)))
                     .onAppear {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) { store.notice = nil }
+                        let shown = notice
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+                            if store.notice == shown {
+                                withAnimation(HTMLAppMotion.fluid) { store.notice = nil }
+                            }
+                        }
                     }
             }
         }
+        .animation(HTMLAppMotion.bouncy, value: store.notice)
     }
 
     private func handlePendingShortcut() {
@@ -470,8 +500,8 @@ struct LibraryView: View {
         .navigationTitle(folderName ?? "HTMLApp")
         .searchable(text: $searchText, prompt: "Search all HTML apps")
         .toolbar {
-            if folderID == nil {
-                ToolbarItem(placement: .navigationBarLeading) {
+            ToolbarItem(placement: .navigationBarLeading) {
+                if folderID == nil {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Settings")
                 }
@@ -497,7 +527,7 @@ struct LibraryView: View {
                 .accessibilityLabel("More Library options")
                 Button { prepareAdd(in: folderID) } label: {
                     Label("Create", systemImage: "plus")
-                        .fontWeight(.semibold)
+                        .compatFontWeight(.semibold)
                 }
                 .accessibilityLabel("Create or import an app")
             }
@@ -527,7 +557,7 @@ struct LibraryView: View {
                             subfolderCount: store.childFolders(of: folder.id).count
                         )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(HTMLPressableButtonStyle(scale: 0.97))
                     .contextMenu { folderMenu(for: folder) }
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
@@ -537,7 +567,7 @@ struct LibraryView: View {
                     Button { store.launch(app) } label: {
                         ListAppRow(app: app, refreshing: refreshingID == app.id)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(HTMLPressableButtonStyle(scale: 0.97))
                     .contextMenu {
                         appMenu(for: app, sourceFolderID: sourceFolderID(for: app, pageFolderID: folderID))
                     }
@@ -563,7 +593,8 @@ struct LibraryView: View {
             }
         }
         .listStyle(.plain)
-        .scrollContentBackground(.hidden)
+        .compatScrollContentBackgroundHidden()
+        .animation(HTMLAppMotion.fluid, value: entries.map(\.id))
     }
 
     @ViewBuilder
@@ -605,7 +636,7 @@ struct LibraryView: View {
                 UIPasteboard.general.string = "htmlapp://open?id=\(app.id)"
                 HTMLAppFirstUseTips.show("copyLink", appName: app.name)
             } label: { Label("Copy Local link to app", systemImage: "link") }
-            Button { store.exportHTML(app) } label: { Label("Export Raw Code", systemImage: "doc.text") }
+            Button { requestRawExport(app) } label: { Label("Export Raw Code", systemImage: "doc.text") }
         } label: { Label("Sharing", systemImage: "square.and.arrow.up") }
 
         Menu {
@@ -618,7 +649,7 @@ struct LibraryView: View {
             Button { storageManagementApp = app } label: { Label("Manage Storage", systemImage: "externaldrive") }
             Button { UIPasteboard.general.string = app.id } label: { Label("Copy ID", systemImage: "number") }
             Button { refresh(app) } label: { Label("Refresh External Sources", systemImage: "arrow.clockwise") }
-            if backendDeveloperMode {
+            if backendDeveloperMode && HTMLAppBackendFeature.enabled {
                 Section("BACKEND") {
                     Button { backendDetailsApp = app } label: { Label("Backend details", systemImage: "server.rack") }
                     if let backend = HTMLAppBackendStore.link(for: app.id) {
@@ -654,6 +685,21 @@ struct LibraryView: View {
         searchText = ""
         LibraryFolderActivityStore.markOpened(folder.id)
         folderPath.append(folder)
+    }
+
+    /// Raw code export asks whether to keep the embedded icon only when
+    /// leaving it out actually makes the file meaningfully smaller.
+    private func requestRawExport(_ app: SavedHTMLApp) {
+        let sizes = store.rawExportSizes(app)
+        if sizes.withIcon - sizes.withoutIcon > 2_000 {
+            rawExportApp = app
+        } else {
+            store.exportHTML(app)
+        }
+    }
+
+    private func byteLabel(_ count: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(count), countStyle: .file)
     }
 
     private func prepareAdd(in folderID: String?) {
@@ -856,7 +902,7 @@ struct FolderTintPicker: View {
     }
 
     var body: some View {
-        NavigationStack {
+        CompatNavigationStack {
             Form {
                 Section {
                     HStack {
@@ -909,11 +955,10 @@ struct FolderDestinationPicker: View {
     private var sortDateBasis: LibrarySortDateBasis { LibrarySortDateBasis(rawValue: librarySortDateBasisRaw) ?? .modified }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        CompatPathNavigationStack(path: $path) {
             level(folderID: nil)
-                .navigationDestination(for: String.self) { folderID in
-                    level(folderID: folderID)
-                }
+        } destination: { folderID in
+            level(folderID: folderID)
         }
     }
 
@@ -930,7 +975,17 @@ struct FolderDestinationPicker: View {
                         if excludedFolderIDs.contains(folder.id) {
                             folderPickerRow(folder).opacity(0.35)
                         } else {
-                            NavigationLink(value: folder.id) { folderPickerRow(folder) }
+                            Button { path.append(folder.id) } label: {
+                                HStack {
+                                    folderPickerRow(folder)
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.right")
+                                        .font(.footnote.weight(.semibold))
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
@@ -1038,6 +1093,10 @@ struct ListAppRow: View {
     }
 }
 
+/// Home Screen–style paged grid. Columns, rows and icon size are derived from
+/// the space actually available, so pages never clip at the top or bottom —
+/// including iPad rotation, Split View and iPhone landscape. The visible page
+/// is preserved across size changes.
 struct PagedLibraryGrid: View {
     let entries: [LibraryDisplayItem]
     let openFolder: (LibraryFolder) -> Void
@@ -1045,93 +1104,195 @@ struct PagedLibraryGrid: View {
     let folderMenu: (LibraryFolder) -> AnyView
     let appMenu: (SavedHTMLApp) -> AnyView
 
-    private let itemsPerPage = 20
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
-    private var pages: [[LibraryDisplayItem]] {
-        stride(from: 0, to: entries.count, by: itemsPerPage).map { Array(entries[$0..<min($0 + itemsPerPage, entries.count)]) }
+    @State private var page = 0
+    @State private var anchorID: String?
+
+    private struct Metrics: Hashable {
+        var columns: Int
+        var rows: Int
+        var icon: CGFloat
+        var cellHeight: CGFloat
+        var rowSpacing: CGFloat
+        var horizontalPadding: CGFloat
+        var perPage: Int { max(1, columns * rows) }
+    }
+
+    private static let labelHeight: CGFloat = 32
+    private static let indicatorHeight: CGFloat = 30
+    private static let topPadding: CGFloat = 14
+
+    private func metrics(for size: CGSize) -> Metrics {
+        let regular = size.width >= 600
+        let horizontalPadding: CGFloat = regular ? 28 : 14
+        let usableWidth = max(1, size.width - horizontalPadding * 2)
+        let targetCell: CGFloat = regular ? 116 : 84
+        let columns = min(regular ? 8 : 6, max(3, Int(usableWidth / targetCell)))
+        let icon = min(regular ? 84 : 70, max(48, usableWidth / CGFloat(columns) - (regular ? 34 : 20)))
+        let rowSpacing: CGFloat = regular ? 26 : 20
+        let cellHeight = icon + 7 + Self.labelHeight
+        let usableHeight = max(1, size.height - Self.topPadding - Self.indicatorHeight)
+        let rows = max(1, Int((usableHeight + rowSpacing) / (cellHeight + rowSpacing)))
+        return Metrics(columns: columns, rows: rows, icon: icon, cellHeight: cellHeight,
+                       rowSpacing: rowSpacing, horizontalPadding: horizontalPadding)
+    }
+
+    private func pages(_ metrics: Metrics) -> [[LibraryDisplayItem]] {
+        stride(from: 0, to: entries.count, by: metrics.perPage).map {
+            Array(entries[$0..<min($0 + metrics.perPage, entries.count)])
+        }
     }
 
     var body: some View {
         GeometryReader { proxy in
-            TabView {
-                ForEach(Array(pages.enumerated()), id: \.offset) { _, page in
-                    LazyVGrid(columns: columns, alignment: .center, spacing: 24) {
-                        ForEach(page) { entry in
-                            switch entry {
-                            case .folder(let folder):
-                                Button { openFolder(folder) } label: {
-                                    VStack(spacing: 7) {
-                                        ZStack {
-                                            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                                .fill(folderTintColor(folder.tintHex).opacity(0.10))
-                                            FolderGlyph(folder: folder, size: min(68, proxy.size.width / 5.3))
-                                        }
-                                        .frame(width: min(76, proxy.size.width / 4.8), height: min(70, proxy.size.width / 5.0))
-                                        Text(folder.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.center)
-                                            .frame(height: 32, alignment: .top)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu { folderMenu(folder) }
-
-                            case .app(let app):
-                                Button { openApp(app) } label: {
-                                    VStack(spacing: 7) {
-                                        AppIconView(app: app, size: min(70, proxy.size.width / 5.2))
-                                            .shadow(color: Color.black.opacity(0.12), radius: 5, y: 3)
-                                            .overlay(alignment: .topTrailing) {
-                                                if app.isFavorite == true {
-                                                    Image(systemName: "star.fill")
-                                                        .font(.caption2)
-                                                        .foregroundStyle(.yellow)
-                                                        .padding(4)
-                                                        .background(.regularMaterial, in: Circle())
-                                                        .offset(x: 5, y: -5)
-                                                }
-                                            }
-                                        Text(app.name)
-                                            .font(.caption)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                            .multilineTextAlignment(.center)
-                                            .frame(height: 32, alignment: .top)
-                                    }
-                                    .frame(maxWidth: .infinity)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu { appMenu(app) }
-                            }
+            let metrics = metrics(for: proxy.size)
+            let pages = pages(metrics)
+            TabView(selection: $page) {
+                ForEach(Array(pages.enumerated()), id: \.offset) { index, items in
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: metrics.columns),
+                              alignment: .center, spacing: metrics.rowSpacing) {
+                        ForEach(items) { entry in
+                            cell(entry, metrics: metrics)
+                                .transition(.htmlRise)
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 18)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.horizontal, metrics.horizontalPadding)
+                    .padding(.top, Self.topPadding)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: pages.count > 1 ? .always : .never))
+            .indexViewStyle(.page(backgroundDisplayMode: pages.count > 1 ? .interactive : .never))
+            // Rebuild the pager when its geometry changes; UIKit's page
+            // controller otherwise keeps a stale content offset after rotation,
+            // which shows up as a half-cut page.
+            .id(metrics)
+            .onChange(of: metrics) { newMetrics in
+                restorePage(for: newMetrics)
+            }
+            .onChange(of: page) { newPage in
+                rememberAnchor(page: newPage, metrics: metrics)
+            }
+            .onAppear { clampPage(pages.count) }
+            .onChange(of: entries.count) { _ in clampPage(self.pages(metrics).count) }
+            .animation(HTMLAppMotion.fluid, value: entries.map(\.id))
         }
+    }
+
+    private func rememberAnchor(page: Int, metrics: Metrics) {
+        let index = page * metrics.perPage
+        anchorID = entries.indices.contains(index) ? entries[index].id : nil
+    }
+
+    private func restorePage(for metrics: Metrics) {
+        guard let anchorID, let index = entries.firstIndex(where: { $0.id == anchorID }) else {
+            clampPage(pages(metrics).count)
+            return
+        }
+        page = index / metrics.perPage
+    }
+
+    private func clampPage(_ count: Int) {
+        if page >= count { page = max(0, count - 1) }
+    }
+
+    @ViewBuilder
+    private func cell(_ entry: LibraryDisplayItem, metrics: Metrics) -> some View {
+        switch entry {
+        case .folder(let folder):
+            Button { openFolder(folder) } label: {
+                VStack(spacing: 7) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: metrics.icon * 0.26, style: .continuous)
+                            .fill(folderTintColor(folder.tintHex).opacity(0.13))
+                        FolderGlyph(folder: folder, size: metrics.icon * 0.72)
+                    }
+                    .frame(width: metrics.icon, height: metrics.icon)
+                    label(folder.name)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: metrics.cellHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HTMLPressableButtonStyle(scale: 0.9))
+            .contextMenu { folderMenu(folder) }
+        case .app(let app):
+            Button { openApp(app) } label: {
+                VStack(spacing: 7) {
+                    AppIconView(app: app, size: metrics.icon)
+                        .shadow(color: Color.black.opacity(0.14), radius: 6, y: 3)
+                        .overlay(alignment: .topTrailing) {
+                            if app.isFavorite == true {
+                                Image(systemName: "star.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(.yellow)
+                                    .padding(4)
+                                    .background(.regularMaterial, in: Circle())
+                                    .offset(x: 5, y: -5)
+                                    .transition(.scale.combined(with: .opacity))
+                            }
+                        }
+                    label(app.name)
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: metrics.cellHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(HTMLPressableButtonStyle(scale: 0.9))
+            .contextMenu { appMenu(app) }
+        }
+    }
+
+    private func label(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.primary)
+            .lineLimit(2)
+            .multilineTextAlignment(.center)
+            .frame(height: Self.labelHeight, alignment: .top)
     }
 }
 
 struct EmptyLibraryView: View {
     let add: () -> Void
+    @State private var float = false
+
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "rectangle.stack.badge.plus").font(.system(size: 58, weight: .semibold)).foregroundStyle(.tint)
-            Text("Create your first HTML app").font(.title2.bold()).multilineTextAlignment(.center)
-            Text("Make an app from an idea, add an existing one, or receive one from a friend. Everything you save appears here.")
-                .multilineTextAlignment(.center).foregroundStyle(.secondary).padding(.horizontal, 24)
-            Button(action: add) { Label("Create Your First App", systemImage: "plus") }
-                .buttonStyle(.borderedProminent).controlSize(.large)
+        VStack(spacing: 22) {
+            Image(systemName: "sparkles.rectangle.stack.fill")
+                .font(.system(size: 50, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 112, height: 112)
+                .background(LinearGradient(colors: [.indigo, .purple, .pink.opacity(0.85)],
+                                           startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 30, style: .continuous))
+                .shadow(color: .purple.opacity(0.3), radius: 18, y: 10)
+                .offset(y: float ? -6 : 4)
+                .htmlAppear()
+            VStack(spacing: 10) {
+                Text("Create your first app").font(.title2.bold()).multilineTextAlignment(.center)
+                Text("Describe an idea and Forge builds it, or import HTML, save a website, or receive an app from a friend nearby.")
+                    .multilineTextAlignment(.center).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 24)
+            .htmlAppear(delay: 0.08)
+            Button(action: add) {
+                Label("Create Your First App", systemImage: "plus")
+                    .font(.headline)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+            }
+            .htmlGlassButtonStyle(prominent: true)
+            .controlSize(.large)
+            .htmlAppear(delay: 0.16)
         }
+        .frame(maxWidth: 520)
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear {
+            guard !HTMLAppMotion.reduceMotion else { return }
+            withAnimation(HTMLAppMotion.ambient) { float = true }
+        }
     }
 }
 

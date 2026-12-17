@@ -575,10 +575,30 @@ enum HTMLAppDeviceAPIResearch {
             await HTMLAppNative.liveActivities.update("trip-packing", {
               subtitle: "Almost ready", value: "10 / 12", progress: 0.83
             });
-            // Explicitly end when the task finishes or is cancelled:
-            await HTMLAppNative.liveActivities.end("trip-packing");
+            // Rich, branded presentation (order tracker): one native element tree
+            // per region, a real logo from images, an alert when it's ready.
+            await HTMLAppNative.liveActivities.update("order-42", {
+              subtitle: "Ready for pickup", value: "Ready",
+              images: { logo: logoDataURL },            // stored once in the App Group
+              keylineHex: "#00704A",
+              alert: { title: "Order ready", body: "Grab it at the counter" },
+              presentation: {
+                lockScreen: {type:"column", spacing:8, children:[
+                  {type:"row", spacing:8, children:[
+                    {type:"image", imageName:"logo", width:28, height:28, cornerRadius:7},
+                    {type:"text", text:"Your order is ready", fontSize:16, fontWeight:"bold"},
+                    {type:"spacer"}, {type:"badge", text:"#42"}]},
+                  {type:"stepper", steps:["Ordered","Preparing","Ready"], currentStep:2}]},
+                compactLeading: {type:"image", imageName:"logo", width:18, height:18, cornerRadius:4},
+                compactTrailing: {type:"text", text:"Ready", fontWeight:"bold", foregroundHex:"#4CD964"},
+                minimal: {type:"symbol", systemSymbol:"cup.and.saucer.fill"}
+              }
+            });
+            // Explicitly end when the task finishes or is cancelled. A final
+            // state may stay on the Lock Screen briefly:
+            await HTMLAppNative.liveActivities.end("trip-packing", { subtitle: "All packed", dismissal: "after", dismissAfterSeconds: 600 });
             """,
-            constraints: "Requires iOS 16.2+, Live Activities enabled, a saved app, and consent. Up to three activities per app; supports native text, primary/secondary metrics, progress, SF Symbol, accent color, backgroundHex and compactLabel for the Dynamic Island, and a footer. Design thoughtful activity transitions and update on meaningful state changes, with an explicit end path. Dynamic Island only on supported iPhones; no custom HTML, arbitrary JavaScript, remote push updates, autonomous background execution, or guaranteed real-time refresh. Do not expose private content on the Lock Screen."
+            constraints: "Requires iOS 16.2+, Live Activities enabled, a saved app, and consent. Up to three activities per app. Every region (lockScreen, compactLeading, compactTrailing, minimal, expandedLeading, expandedCenter, expandedTrailing, expandedBottom) accepts a native element tree (presentation) using the same element types as widgets, including stepper, track, badge, label, charts, gauges and images by imageName; also native text, primary/secondary metrics, progress, SF Symbol, accent color, backgroundHex, keylineHex and compactLabel for the Dynamic Island, a footer, update alerts {title, body}, relevanceScore and timeRange-driven live timers. Design thoughtful activity transitions and update on meaningful state changes, with an explicit end path. Dynamic Island only on supported iPhones; no custom HTML, arbitrary JavaScript, remote push updates, autonomous background execution, or guaranteed real-time refresh. Do not expose private content on the Lock Screen."
         ),
         .init(
             id: "background.fetch",
@@ -708,7 +728,7 @@ enum HTMLAppDeviceAPIResearch {
               console.log('APNs registration ready', registration.appID);
             } catch (error) { console.log(error.message); }
             """,
-            constraints: "Requires iOS notification permission, a provisioning profile with aps-environment entitlement, a paid Apple developer setup and an APNs-enabled backend. An APNs token alone cannot send pushes or keep HTML JavaScript running. Do not embed Apple private keys in generated HTML."
+            constraints: "Requires iOS notification permission, a provisioning profile with aps-environment entitlement, a paid Apple developer setup and an APNs-capable server. An APNs token alone cannot send pushes or keep HTML JavaScript running. Do not embed Apple private keys in generated HTML."
         ),
         .init(
             id: "notifications.schedule",
@@ -851,7 +871,7 @@ enum HTMLAppDeviceAPIResearch {
             id: "networking",
             title: "Networking and realtime",
             keywords: ["fetch", "http", "websocket", "eventsource", "sse", "realtime", "api", "network"],
-            purpose: "Call browser-safe public services or a real user/service backend and support realtime connections.",
+            purpose: "Call browser-safe public services or a real user-operated service and support realtime connections.",
             api: "fetch; WebSocket; EventSource",
             example: """
             const controller = new AbortController();
@@ -878,11 +898,11 @@ enum HTMLAppDeviceAPIResearch {
             id: "credentials",
             title: "Credentials, passkeys, and OAuth",
             keywords: ["login", "oauth", "passkey", "webauthn", "credential", "sign in", "authentication server"],
-            purpose: "Use standards-based authentication when a real service/backend exists.",
+            purpose: "Use standards-based authentication when a real service exists.",
             api: "navigator.credentials / WebAuthn when supported; OAuth Authorization Code + PKCE for compatible services",
             example: """
             if ("credentials" in navigator) {
-              // Use only with a real relying-party/backend configuration.
+              // Use only with a real relying-party configuration.
             }
             """,
             constraints: "Never invent login success, users, tokens, or account state. Passkeys require a real relying party and correct secure-origin/server setup; never embed client secrets."

@@ -13,6 +13,8 @@ enum UIOverhaulService {
         }
 
         let system = """
+\(ForgeQualityMandate.preamble)
+
 You are HTMLApp's optional UI refinement model. You receive a finished, functioning, fragile single-file HTML app. Improve only its presentation with the smallest exact patch.
 
 NON-NEGOTIABLE RULES:

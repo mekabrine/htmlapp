@@ -85,8 +85,7 @@ struct ForgeBuildArcadeView: View {
                                     with: .color(Color.accentColor.opacity(0.35)))
                     }
                     .contentShape(Rectangle())
-                    .gesture(
-                        SpatialTapGesture().onEnded { gesture in
+                    .compatSpatialTap { touch in
                             guard !paused && active else { return }
                             let now = max(0, Date().timeIntervalSince(startedAt))
                             let upper = max(0, Int(now / spacing))
@@ -94,7 +93,6 @@ struct ForgeBuildArcadeView: View {
                             for id in (lower...upper).reversed() {
                                 guard !captured.contains(id),
                                       let block = piece(id: id, elapsed: now, size: proxy.size) else { continue }
-                                let touch = gesture.location
                                 if CGRect(x: block.x - 22, y: block.y - 42,
                                           width: block.width + 44,
                                           height: block.width + 84).contains(touch) {
@@ -110,7 +108,6 @@ struct ForgeBuildArcadeView: View {
                             }
                             combo = 0
                         }
-                    )
                 }
             }
             .frame(height: 230)
