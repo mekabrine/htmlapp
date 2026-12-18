@@ -103,6 +103,8 @@ struct AIGenerationView: View {
     @State private var questionedEdit = ""
     // Forge as one assistant: route each request to build, edit or answer.
     @State private var chatLaunch: ForgeChatLaunch?
+    /// The Forge chat that asked for this build or edit; it gets an app card on save.
+    @State private var chatLinkID: UUID?
     @State private var routedRequest: String?
     @State private var routingIntent = false
     @State private var generationRequestLogged = false
@@ -214,10 +216,19 @@ struct AIGenerationView: View {
         }
         .animation(HTMLAppMotion.snappy, value: routingIntent)
         .sheet(item: $chatLaunch) { launch in
-            ForgeChatView(launch: launch, apps: store.apps, folderName: { app in
-                store.folders.first { $0.id == app.folderID }?.name ?? app.folderName
-            }) { action in
-                handleChatAction(action)
+            CompatNavigationStack {
+                ForgeChatView(launch: launch, store: store, onAction: { action in
+                    chatLaunch = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { handleChatAction(action) }
+                }, onOpenApp: { app in
+                    chatLaunch = nil
+                    generationTask?.cancel()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { dismiss() }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) { store.launch(app) }
+                })
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { chatLaunch = nil } }
+                }
             }
         }
         .onChange(of: session.refinedBrief) { brief in
@@ -320,6 +331,7 @@ struct AIGenerationView: View {
         }
         .task {
             store.ensureLibraryLoaded()
+            if chatLinkID == nil, !demoMode { chatLinkID = ForgeChatStore.shared.claimPendingLink() }
             if existingApp == nil { UserDefaults.standard.set(draftWorkID, forKey: "htmlapp.forge.activeConversationID") }
             if attachments.items.isEmpty, ForgeBackgroundUpload.shared.isActive || ForgeDraftCheckpointStore.load()?.phase == "Background result received" {
                 attachments.items = ForgeAttachment.restore(conversationID)
@@ -2317,23 +2329,28 @@ struct AIGenerationView: View {
     }
 
     private func handleChatAction(_ action: ForgeChatAction) {
+        _ = ForgeChatStore.shared.claimPendingLink()
         switch action.kind {
         case .build:
             if existingApp == nil {
+                chatLinkID = action.conversationID
                 prompt = action.prompt
                 routedRequest = action.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { submitPromptGeneration() }
             } else {
+                ForgeChatStore.shared.markPendingLink(action.conversationID)
                 handOff(.build(prompt: action.prompt, contextAppID: existingApp?.id))
             }
         case .edit:
             guard let appID = action.appID else { return }
             if appID == existingApp?.id {
+                chatLinkID = action.conversationID
                 changePrompt = action.prompt
                 routedRequest = action.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
                 showingChange = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { applyAIChange() }
             } else if let app = store.apps.first(where: { $0.id == appID }) {
+                ForgeChatStore.shared.markPendingLink(action.conversationID)
                 handOff(.edit(app: app, change: action.prompt))
             }
         }
@@ -3101,6 +3118,12 @@ Requested edit:
                 return
             }
             await applyCrossAppResults(savedID: savedID)
+            if let chatLinkID {
+                ForgeChatStore.shared.appendAppCard(conversationID: chatLinkID, appID: savedID,
+                                                    verb: existingApp == nil ? "Built" : "Edited")
+                if existingApp == nil { ForgeChatStore.shared.reopenRequest = chatLinkID }
+                self.chatLinkID = nil
+            }
             if let confirmedVenue {
                 do { try ForgeVenueSeed.save(confirmedVenue, appID: savedID) }
                 catch { store.notice = "App saved. The destination could not be saved on this device. Choose it in the app." }

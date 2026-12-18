@@ -1,5 +1,71 @@
 [
   {
+    "version": "1.13.0",
+    "summary": "Forge becomes a saved, agentic chat that can build, edit, debug and remember, with app cards to open what it made, plus fixes for keyboard apps and smarter request routing.",
+    "changes": [
+      {
+        "title": "Forge Chats",
+        "description": "A real chat page in the Library's … menu. Chats are saved, Forge answers with proper formatting, and you can talk to it with your dictation setting.",
+        "symbol": "bubble.left.and.bubble.right.fill",
+        "tint": "indigo"
+      },
+      {
+        "title": "Forge can act for you",
+        "description": "In a chat, Forge can build or edit apps, read an app's code or data, check your settings to debug, and change settings. It asks first, and API keys are never shown.",
+        "symbol": "wand.and.stars",
+        "tint": "purple"
+      },
+      {
+        "title": "Open what Forge made",
+        "description": "When Forge builds or edits an app from a chat, the chat shows a card with an Open button.",
+        "symbol": "app.badge.checkmark.fill",
+        "tint": "green"
+      },
+      {
+        "title": "Forge remembers",
+        "description": "Forge keeps short notes about what you like, which you can see and delete in Forge Chats. Long chats stay fast.",
+        "symbol": "brain",
+        "tint": "pink"
+      },
+      {
+        "title": "Asks, edits and new apps sorted out",
+        "description": "Forge now decides first whether you want a new app, an edit or an answer. “Make another app that…” inside an app builds a new one, and questions always get answered.",
+        "symbol": "arrow.triangle.branch",
+        "tint": "blue"
+      },
+      {
+        "title": "Keyboard apps load again",
+        "description": "Apps that build their page in code, like custom keyboards, were being cut off when saved. Forge also stops sending app icons to the AI, which saves tokens.",
+        "symbol": "keyboard.fill",
+        "tint": "orange"
+      }
+    ]
+  },
+  {
+    "version": "1.12.2",
+    "summary": "Simple edits are fast again, the voxel view builds from nothing and shows edits in proportion to the file, and edit checks only count problems the edit caused.",
+    "changes": [
+      {
+        "title": "Much faster edits",
+        "description": "Forge now shows the AI the code an edit actually needs, never tries to rewrite a large app in one go, and stops retrying requests that can't succeed. Simple edits take seconds again instead of minutes.",
+        "symbol": "bolt.fill",
+        "tint": "orange"
+      },
+      {
+        "title": "Voxels that tell the story",
+        "description": "New apps build up from nothing as code arrives. During edits the slab is your whole file, so a large removal is obvious at a glance.",
+        "symbol": "cube.fill",
+        "tint": "green"
+      },
+      {
+        "title": "Edit checks that are fair",
+        "description": "After an edit, only problems the edit caused count. Anything the app already did before isn't blamed on the edit, and screen transitions get more time.",
+        "symbol": "checkmark.seal.fill",
+        "tint": "blue"
+      }
+    ]
+  },
+  {
     "version": "1.12.1",
     "summary": "Forge understands the app you're in, prefers edits there, and asks for every permission up front.",
     "changes": [

@@ -43,30 +43,48 @@ struct ForgeVoxelView: View {
 
 /// Mutable voxel state. Not observed by SwiftUI: the TimelineView redraws the
 /// Canvas every frame, and events are fed in from onChange and a timer.
+///
+/// New builds start empty and grow layer by layer as code streams in, with no
+/// height limit: only the top `visibleLayers` are drawn, the stack slides down
+/// as it grows, and layers below the window fade out, so drawing cost stays
+/// flat. Edits start from a full slab that stands for the whole file, and
+/// voxels are added or removed in proportion to the share of the file that
+/// changed, so a big accidental deletion is obvious at a glance.
 final class ForgeVoxelField {
     static let side = 8
-    static let maxHeight = 4
+    static let visibleLayers = 5
+    /// Layers in the starting slab for an edit; the full slab is the whole file.
+    static let editLayers = 3
+    static var editVoxels: Int { side * side * editLayers }
 
     private struct Mark { let kind: ForgeEditPulse.Kind; let start: Date }
     private struct Particle { let column: Int; let level: Int; let start: Date; let dx: Double; let dy: Double }
 
-    private var heights = Array(repeating: 1, count: side * side)
-    private var marks: [Int: Mark] = [:]          // key: column * 16 + level
-    private var drops: [Int: Date] = [:]          // key: column * 16 + level
-    private var shimmer: [Int: Date] = [:]        // key: column
+    private var heights = Array(repeating: 0, count: side * side)
+    private var marks: [Int: Mark] = [:]
+    private var drops: [Int: Date] = [:]
+    private var shimmer: [Int: Date] = [:]
     private var particles: [Particle] = []
     private var queue: [ForgeEditPulse.Kind] = []
     private var seen = (added: 0, removed: 0, changed: 0)
+    private var baseLines = 0
+    private var carry = (added: 0.0, removed: 0.0)
+    /// Lowest drawn layer, eased toward its target so the stack slides smoothly.
+    private var drawnBase: Double = 0
+    private var lastStep = Date()
     private var lastShimmer = Date.distantPast
     private var generator = SystemRandomNumberGenerator()
+
+    private static func key(_ column: Int, _ level: Int) -> Int { column &* 100_000 &+ level }
 
     // MARK: Events
 
     func sync(to pulse: ForgeEditPulse, seedOnly: Bool) {
-        // A new run resets counts; start counting from there.
-        if pulse.added < seen.added || pulse.removed < seen.removed || pulse.changed < seen.changed || seedOnly {
+        let newRun = pulse.added < seen.added || pulse.removed < seen.removed || pulse.changed < seen.changed
+        if seedOnly || newRun || pulse.baseLines != baseLines {
+            reseed(baseLines: pulse.baseLines)
             seen = (pulse.added, pulse.removed, pulse.changed)
-            if seedOnly { return }
+            return
         }
         let added = pulse.added - seen.added
         let removed = pulse.removed - seen.removed
@@ -75,24 +93,46 @@ final class ForgeVoxelField {
         enqueue(added: added, removed: removed, changed: changed)
     }
 
-    /// Spreads a burst over time. Large diffs are scaled down so the slab
-    /// stays readable: a handful of voxels per kind, in proportion.
+    private func reseed(baseLines lines: Int) {
+        baseLines = lines
+        heights = Array(repeating: lines > 0 ? Self.editLayers : 0, count: Self.side * Self.side)
+        marks = [:]
+        drops = [:]
+        shimmer = [:]
+        particles = []
+        queue = []
+        carry = (0, 0)
+        drawnBase = 0
+    }
+
     private func enqueue(added: Int, removed: Int, changed: Int) {
-        let total = added + removed + changed
-        guard total > 0 else { return }
-        let budget = min(total, 24)
-        func share(_ n: Int) -> Int { n == 0 ? 0 : max(1, Int((Double(n) / Double(total) * Double(budget)).rounded())) }
+        guard added + removed + changed > 0 else { return }
+        // Edits: voxels per line so the whole slab equals the whole file.
+        // Builds: one voxel per two streamed lines.
+        let perLine = baseLines > 0 ? Double(Self.editVoxels) / Double(baseLines) : 0.5
+        let addValue = Double(added) * perLine + carry.added
+        let removeValue = Double(removed) * perLine + carry.removed
+        var addCount = Int(addValue)
+        var removeCount = Int(removeValue)
+        carry = (addValue - Double(addCount), removeValue - Double(removeCount))
+        // Any real change shows at least one voxel.
+        if added > 0 && addCount == 0 { addCount = 1; carry.added = 0 }
+        if removed > 0 && removeCount == 0 { removeCount = 1; carry.removed = 0 }
+        let changeCount = changed == 0 ? 0 : min(24, max(1, Int((Double(changed) * max(perLine, 0.25)).rounded())))
         var batch: [ForgeEditPulse.Kind] = []
-        batch += Array(repeating: .added, count: share(added))
-        batch += Array(repeating: .removed, count: share(removed))
-        batch += Array(repeating: .changed, count: share(changed))
+        batch += Array(repeating: .added, count: min(addCount, 800))
+        batch += Array(repeating: .removed, count: min(removeCount, 800))
+        batch += Array(repeating: .changed, count: changeCount)
         batch.shuffle(using: &generator)
         queue.append(contentsOf: batch)
-        if queue.count > 48 { queue.removeFirst(queue.count - 48) }
+        if queue.count > 1_200 { queue.removeFirst(queue.count - 1_200) }
     }
 
     func step(at now: Date, streaming: Bool) {
-        let perTick = queue.count > 16 ? 3 : (queue.count > 6 ? 2 : 1)
+        let elapsed = min(0.25, now.timeIntervalSince(lastStep))
+        lastStep = now
+        // Big diffs play out in a few seconds rather than minutes.
+        let perTick = queue.count > 300 ? 12 : queue.count > 100 ? 6 : queue.count > 30 ? 3 : queue.count > 8 ? 2 : 1
         for _ in 0..<perTick where !queue.isEmpty {
             apply(queue.removeFirst(), at: now)
         }
@@ -100,7 +140,9 @@ final class ForgeVoxelField {
             shimmer[Int.random(in: 0..<heights.count, using: &generator)] = now
             lastShimmer = now
         }
-        // Housekeeping.
+        let target = Double(max(0, (heights.max() ?? 0) - Self.visibleLayers))
+        drawnBase += (target - drawnBase) * min(1, elapsed * 5)
+        if abs(target - drawnBase) < 0.002 { drawnBase = target }
         marks = marks.filter { now.timeIntervalSince($0.value.start) < 1.6 }
         drops = drops.filter { now.timeIntervalSince($0.value) < 0.6 }
         shimmer = shimmer.filter { now.timeIntervalSince($0.value) < 0.8 }
@@ -110,43 +152,33 @@ final class ForgeVoxelField {
     private func apply(_ kind: ForgeEditPulse.Kind, at now: Date) {
         switch kind {
         case .added:
+            // Fill the lowest columns first so layers build up evenly.
             let minHeight = heights.min() ?? 0
-            if minHeight >= Self.maxHeight {
-                // Full slab: show the addition as a green flash on top.
-                let column = Int.random(in: 0..<heights.count, using: &generator)
-                marks[column * 16 + heights[column] - 1] = Mark(kind: .added, start: now)
-                return
-            }
-            // Prefer low columns so the slab fills evenly.
-            let candidates = heights.indices.filter { heights[$0] <= minHeight + 1 && heights[$0] < Self.maxHeight }
+            let candidates = heights.indices.filter { heights[$0] == minHeight }
             guard let column = candidates.randomElement(using: &generator) else { return }
             let level = heights[column]
             heights[column] += 1
-            marks[column * 16 + level] = Mark(kind: .added, start: now)
-            drops[column * 16 + level] = now
+            marks[Self.key(column, level)] = Mark(kind: .added, start: now)
+            drops[Self.key(column, level)] = now
         case .removed:
             let maxHeight = heights.max() ?? 0
             guard maxHeight > 0 else { return }
-            let candidates = heights.indices.filter { heights[$0] >= max(1, maxHeight - 1) }
+            let candidates = heights.indices.filter { heights[$0] == maxHeight }
             guard let column = candidates.randomElement(using: &generator) else { return }
             let level = heights[column] - 1
             heights[column] -= 1
-            marks[column * 16 + level] = nil
+            marks[Self.key(column, level)] = nil
+            drops[Self.key(column, level)] = nil
             let (row, col) = (column / Self.side, column % Self.side)
             let center = Double(Self.side - 1) / 2
             var dx = Double(col) - center, dy = Double(row) - center
             let length = max(0.5, (dx * dx + dy * dy).squareRoot())
             dx /= length; dy /= length
             particles.append(Particle(column: column, level: level, start: now, dx: dx, dy: dy))
-            // Keep the slab from emptying out on big deletions.
-            if heights.reduce(0, +) < Self.side * Self.side / 2,
-               let low = heights.indices.min(by: { heights[$0] < heights[$1] }) {
-                heights[low] += 1
-            }
         case .changed:
-            let column = Int.random(in: 0..<heights.count, using: &generator)
-            guard heights[column] > 0 else { return }
-            marks[column * 16 + heights[column] - 1] = Mark(kind: .changed, start: now)
+            let filled = heights.indices.filter { heights[$0] > 0 }
+            guard let column = filled.randomElement(using: &generator) else { return }
+            marks[Self.key(column, heights[column] - 1)] = Mark(kind: .changed, start: now)
         }
     }
 
@@ -159,51 +191,67 @@ final class ForgeVoxelField {
 
     func draw(in canvas: inout GraphicsContext, size: CGSize, now: Date, dark: Bool, waiting: Bool) {
         let n = Double(Self.side)
-        // Tile size so the slab plus the tallest possible stack fits, centered.
-        let tile = min(size.width / (n + 0.5), size.height / (n * 0.5 + Double(Self.maxHeight) * 0.55 + 0.4))
+        let layers = Double(Self.visibleLayers)
+        let tile = min(size.width / (n + 0.5), size.height / (n * 0.5 + layers * 0.55 + 0.4))
         let halfW = tile / 2, halfH = tile / 4, voxelH = tile * 0.55
-        let totalHeight = n * 2 * halfH + Double(Self.maxHeight) * voxelH
-        let baseY = (size.height - totalHeight) / 2 + halfH + Double(Self.maxHeight - 1) * voxelH
+        let totalHeight = n * 2 * halfH + layers * voxelH
+        let baseY = (size.height - totalHeight) / 2 + halfH + (layers - 1) * voxelH
         let reduceMotion = HTMLAppMotion.reduceMotion
         let breathe = waiting && !reduceMotion ? sin(now.timeIntervalSinceReferenceDate * 1.6) * tile * 0.06 : 0
         let base: RGB = dark ? (0.42, 0.43, 0.46) : (0.80, 0.81, 0.84)
+        let bottom = drawnBase
 
         func position(row: Int, col: Int, level: Double) -> CGPoint {
             CGPoint(x: size.width / 2 + Double(col - row) * halfW,
-                    y: baseY + Double(col + row) * halfH - level * voxelH + breathe)
+                    y: baseY + Double(col + row) * halfH - (level - bottom) * voxelH + breathe)
         }
 
-        func tint(for key: Int, column: Int) -> (RGB, Double) {
-            var color = base
-            var glow = 0.0
-            if let mark = marks[key] {
-                let t = now.timeIntervalSince(mark.start)
-                let strength = max(0, 1 - t / 1.6)
-                let target: RGB = mark.kind == .added ? Self.green : (mark.kind == .removed ? Self.red : Self.yellow)
-                color = mix(base, target, strength)
-            }
-            if let lit = shimmer[column] {
-                glow = max(0, 1 - now.timeIntervalSince(lit) / 0.8) * 0.18
-            }
-            return (color, glow)
+        // A faint floor outline so an empty slab still shows where it builds.
+        if bottom < 1 {
+            let top = position(row: 0, col: 0, level: 0)
+            let right = position(row: 0, col: Self.side - 1, level: 0)
+            let far = position(row: Self.side - 1, col: Self.side - 1, level: 0)
+            let left = position(row: Self.side - 1, col: 0, level: 0)
+            var floor = Path()
+            floor.move(to: CGPoint(x: top.x, y: top.y - halfH + voxelH))
+            floor.addLine(to: CGPoint(x: right.x + halfW, y: right.y + voxelH))
+            floor.addLine(to: CGPoint(x: far.x, y: far.y + halfH + voxelH))
+            floor.addLine(to: CGPoint(x: left.x - halfW, y: left.y + voxelH))
+            floor.closeSubpath()
+            canvas.stroke(floor, with: .color(Color.secondary.opacity(0.28 * (1 - bottom))), lineWidth: 1)
         }
 
-        // Back-to-front: rows and columns by depth, then upward.
+        // Back-to-front by depth, then upward. Only the window plus one
+        // fading layer below it is drawn.
+        let lowestLevel = max(0, Int(bottom.rounded(.down)) - 1)
         for depth in 0..<(Self.side * 2 - 1) {
             for row in 0..<Self.side {
                 let col = depth - row
                 guard col >= 0, col < Self.side else { continue }
                 let column = row * Self.side + col
-                for level in 0..<heights[column] {
-                    let key = column * 16 + level
+                let height = heights[column]
+                guard height > lowestLevel else { continue }
+                for level in lowestLevel..<height {
+                    let relative = Double(level) - bottom
+                    guard relative > -1 else { continue }
+                    let key = Self.key(column, level)
                     var lift = 0.0
-                    var alpha = 1.0
+                    var alpha = relative < 0 ? 1 + relative : 1
                     if let dropStart = drops[key], !reduceMotion {
                         let t = min(1, now.timeIntervalSince(dropStart) / 0.45)
                         lift = (1 - easeOutBack(t)) * 2.2
-                        alpha = min(1, t * 2)
+                        alpha *= min(1, t * 2)
                     }
-                    let (color, glow) = level == heights[column] - 1 ? tint(for: key, column: column) : tint(for: key, column: -1)
+                    var color = base
+                    var glow = 0.0
+                    if let mark = marks[key] {
+                        let strength = max(0, 1 - now.timeIntervalSince(mark.start) / 1.6)
+                        let target: RGB = mark.kind == .added ? Self.green : (mark.kind == .removed ? Self.red : Self.yellow)
+                        color = mix(base, target, strength)
+                    }
+                    if level == height - 1, let lit = shimmer[column] {
+                        glow = max(0, 1 - now.timeIntervalSince(lit) / 0.8) * 0.18
+                    }
                     drawVoxel(in: &canvas, at: position(row: row, col: col, level: Double(level) + lift),
                               halfW: halfW, halfH: halfH, height: voxelH, color: color, glow: glow, alpha: alpha)
                 }

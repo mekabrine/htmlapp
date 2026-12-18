@@ -607,7 +607,8 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
                 return
             }
             var state = initial
-            for _ in 0..<14 {
+            // About 1.5 s: long enough for sheet and screen transitions.
+            for _ in 0..<38 {
                 try await Task.sleep(nanoseconds: 40_000_000)
                 guard !completed else { return }
                 guard let current = try await evaluate("\(script)(\(json), false)", in: webView) as? String else {

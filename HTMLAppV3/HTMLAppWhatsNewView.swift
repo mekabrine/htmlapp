@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.12.1"
-    static let compiledBuild = "149"
+    static let compiledVersion = "1.13.0"
+    static let compiledBuild = "151"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,12 +33,24 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "in-app-forge", title: "Forge knows the app you're in",
-                  description: "Inside an app, Forge gets its full details and treats what you say as an edit, unless you ask a question or clearly want a new app.",
-                  symbol: "app.badge", tint: .purple),
-            Entry(id: "upfront-permissions", title: "Approve once, then go",
-                  description: "Forge works out every permission it needs before it starts, so you approve them together and can put your phone down. Building or asking from inside an app uses its code automatically; its saved data still needs your OK.",
-                  symbol: "checkmark.shield.fill", tint: .green)
+            Entry(id: "forge-chats", title: "Forge Chats",
+                  description: "A real chat page in the Library's … menu. Chats are saved, Forge answers with proper formatting, and you can talk to it with your dictation setting.",
+                  symbol: "bubble.left.and.bubble.right.fill", tint: .indigo),
+            Entry(id: "agentic-forge", title: "Forge can act for you",
+                  description: "In a chat, Forge can build or edit apps, read an app's code or data, check your settings to debug, and change settings. It asks first, and API keys are never shown.",
+                  symbol: "wand.and.stars", tint: .purple),
+            Entry(id: "app-cards", title: "Open what Forge made",
+                  description: "When Forge builds or edits an app from a chat, the chat shows a card with an Open button.",
+                  symbol: "app.badge.checkmark.fill", tint: .green),
+            Entry(id: "forge-memory", title: "Forge remembers",
+                  description: "Forge keeps short notes about what you like, which you can see and delete in Forge Chats. Long chats stay fast.",
+                  symbol: "brain", tint: .pink),
+            Entry(id: "smarter-routing", title: "Asks, edits and new apps sorted out",
+                  description: "Forge now decides first whether you want a new app, an edit or an answer. “Make another app that…” inside an app builds a new one, and questions always get answered.",
+                  symbol: "arrow.triangle.branch", tint: .blue),
+            Entry(id: "keyboard-fix", title: "Keyboard apps load again",
+                  description: "Apps that build their page in code, like custom keyboards, were being cut off when saved. Forge also stops sending app icons to the AI, which saves tokens.",
+                  symbol: "keyboard.fill", tint: .orange)
         ]
     }
 }

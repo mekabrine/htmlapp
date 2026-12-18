@@ -59,7 +59,7 @@ enum AIGenerationError: LocalizedError {
         case .notConfigured: return "Configure an AI API URL and model in Settings first."
         case .invalidEndpoint: return "The configured AI API URL is invalid."
         case .missingHTML: return "The AI response did not contain a complete HTML app."
-        case .invalidPatch: return "The AI returned a patch that could not be applied safely."
+        case .invalidPatch: return "The AI couldn't produce a change that fits this app, so nothing was changed. Try describing the change a little differently."
         case .missingIcon: return "The AI could not produce a valid, renderable app icon."
         case .unresolvedAppChecks(let issues):
             return "App checks are still failing. Your draft was kept. " + issues.joined(separator: " ")
@@ -109,6 +109,8 @@ final class AIGenerationSession: ObservableObject {
     private(set) var currentAppInfo = ""
     @Published private(set) var otherAppEdits: [ForgeOtherAppEdit] = []
     private var diffTask: Task<Void, Never>?
+    /// Set before internal swaps (placeholder copy in and out) that aren't edits.
+    private var suppressNextDiff = false
     @Published var refinedBrief = ""
     @Published var description = ""
     @Published var iconScript = ""
@@ -636,7 +638,9 @@ final class AIGenerationSession: ObservableObject {
     }
 
     func revise(change: String, researchReport: String = "", historyContext: String = "", styleInstruction: String? = nil, attachments: [ForgeAttachment]? = nil) async {
-        editPulse = ForgeEditPulse()
+        var pulse = ForgeEditPulse()
+        pulse.baseLines = max(1, ForgeLineDiff.lineCount(streamedHTML))
+        editPulse = pulse
         let inputs = attachments ?? []
         await ForgeAttachmentContext.$images.withValue(inputs) {
             await reviseWithAttachments(change: change + ForgeAttachment.textContext(inputs),
@@ -670,6 +674,7 @@ final class AIGenerationSession: ObservableObject {
         verificationReport = ""
         wantsUIPolish = false
         do {
+            suppressNextDiff = true
             streamedHTML = editSource.html
             let cleanChange = change.trimmingCharacters(in: .whitespacesAndNewlines)
             var semanticModel = ForgeSemanticAppModel.build(html: streamedHTML, purpose: description)
@@ -730,8 +735,13 @@ final class AIGenerationSession: ObservableObject {
             if !research.isEmpty { lastResearch = research }
 
             phase = "Patching the app"
-            let permitsFocusedContext = [ForgeEditScope.appearance, .copy, .component].contains(editContract.scope)
+            // Excerpts save tokens only for purely visual or wording edits.
+            // Anything that touches behavior needs the scripts too: a
+            // CSS-only excerpt once made a simple settings toggle take 12
+            // minutes of failed patches and an impossible full rewrite.
+            let permitsFocusedContext = [ForgeEditScope.appearance, .copy].contains(editContract.scope)
                 && editContract.interpretationConfidence >= 0.80
+                && !Self.editTouchesBehavior(cleanChange)
             let focusedSource = permitsFocusedContext
                 ? ForgeFocusedEditContext.make(source: streamedHTML, request: cleanChange,
                                                semanticTargets: editContract.targets) : nil
@@ -813,7 +823,7 @@ Requested edit:
             if !acceptance.isEmpty {
                 phase = "Repairing incomplete edit"
                 streamedHTML = editSource.html
-                let retry = try await AIProviderClient.complete(
+                let retry = try await streamedCompletion(
                     config: config, system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
                     messages: [("user", """
                     The prior edit FAILED acceptance. Do not repeat it or claim success.
@@ -822,7 +832,7 @@ Requested edit:
                     ORIGINAL SOURCE (patch against this):
                     <htmlapp_existing>\(editSource.html)</htmlapp_existing>
                     Return an effective patch implementing the requested behavior.
-                    """)], timeout: 120, maxTokens: 16000, retryOnTransient: true)
+                    """)], maxTokens: 16000, liveKind: .changed)
                 output = try await applyEditOutputWithRecovery(AIHTMLAgent.parse(retry), requestedChange: cleanChange, config: config)
                 lastEditSummary = AIHTMLAgent.shortEditSummary(AIHTMLAgent.value("edit_summary", in: retry))
                 let outcomeIssues = (try? await ForgeEditOutcomeReview.issues(
@@ -912,6 +922,7 @@ Requested edit:
                 throw AIGenerationError.invalidPatch
             }
             try Task.checkCancellation()
+            suppressNextDiff = true
             streamedHTML = editSource.restoringIcons(in: streamedHTML)
             phase = "Ready to review"
             persistCheckpoint()
@@ -980,32 +991,37 @@ Requested edit:
         AIDebugTraceStore.shared.append("PATCH RECOVERY", firstFailure)
 
         phase = "Repairing AI output"
-        let retryUser = """
-The patch below could not be applied safely.
+        // Always show the complete source on retry: the first request may have
+        // used excerpts that lacked the code the change needs.
+        let fullSource = streamedHTML.utf8.count <= 600_000
+        let sourceBlock = fullSource
+            ? "COMPLETE CURRENT SOURCE:\n<htmlapp_existing>\n\(streamedHTML)\n</htmlapp_existing>"
+            : "RELEVANT CURRENT SOURCE:\n<source_snippet>\n\(application.contextSnippet)\n</source_snippet>"
+        func retryPrompt(failure: String, failedPatch: String, final: Bool) -> String {
+            """
+The previous answer could not be applied.
 
 FAILURE:
-\(firstFailure)
+\(failure)
 
-RELEVANT CURRENT SOURCE:
-<source_snippet>
-\(application.contextSnippet)
-</source_snippet>
+\(sourceBlock)
 
-FAILED PATCH:
+FAILED ANSWER:
 <htmlapp_patch>
-\(output.patch)
+\(String(failedPatch.prefix(6_000)))
 </htmlapp_patch>
 
 REQUESTED CHANGE:
 \(requestedChange)
 
-Return a corrected, minimal <htmlapp_patch> whose SEARCH blocks each match exactly once in the current source. Do not use Markdown fences. Do not change unrelated behavior.
+You now have \(fullSource ? "the complete source, including every script, handler and storage call" : "the relevant source"). Implement the change now; do not ask for more code and do not explain instead of patching. Return one <htmlapp_patch> whose SEARCH blocks are copied character for character from the source above and each match exactly once. \(final ? "Use as few, small blocks as possible: one block per place that changes. " : "")No Markdown fences. Don't change unrelated behavior.
 """
+        }
         let retryResponse = try await streamedCompletion(
             config: config,
             system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
-            messages: [("user", retryUser)],
-            maxTokens: 8000,
+            messages: [("user", retryPrompt(failure: firstFailure, failedPatch: output.patch, final: false))],
+            maxTokens: 12_000,
             liveKind: .changed
         )
         output = AIHTMLAgent.parse(retryResponse)
@@ -1016,6 +1032,28 @@ Return a corrected, minimal <htmlapp_patch> whose SEARCH blocks each match exact
         }
 
         let secondFailure = application.failureReason ?? "The corrected patch still could not be applied safely."
+        // Rewriting a large app as one response exceeds provider output
+        // limits and can take many minutes. Only small apps get a full
+        // replacement; larger ones get one last patch attempt.
+        guard streamedHTML.utf8.count <= Self.fullReplacementLimit else {
+            AIDebugTraceStore.shared.append("PATCH FINAL ATTEMPT", secondFailure)
+            phase = "Repairing AI output"
+            let finalResponse = try await streamedCompletion(
+                config: config,
+                system: AIHTMLAgent.patchSystemPrompt(research: lastResearch),
+                messages: [("user", retryPrompt(failure: secondFailure, failedPatch: output.patch, final: true))],
+                maxTokens: 12_000,
+                liveKind: .changed
+            )
+            output = AIHTMLAgent.parse(finalResponse)
+            application = apply(output)
+            if let html = application.html {
+                streamedHTML = html
+                return output
+            }
+            AIDebugTraceStore.shared.append("PATCH GAVE UP", application.failureReason ?? "No applicable patch.")
+            throw AIGenerationError.invalidPatch
+        }
         AIDebugTraceStore.shared.append("PATCH FULL REPLACEMENT", secondFailure)
 
         phase = "Repairing incomplete output"
@@ -1046,6 +1084,20 @@ Preserve all unrelated features, storage keys, APIs, navigation, data schemas, p
         guard !replacementOutput.html.trimmed.isEmpty else { throw AIGenerationError.invalidPatch }
         streamedHTML = replacementOutput.html
         return replacementOutput
+    }
+
+    /// Largest app (bytes) Forge will ask the AI to rewrite in one response.
+    static let fullReplacementLimit = 60_000
+
+    /// Edits that change logic, settings or data, not just looks or wording.
+    static func editTouchesBehavior(_ request: String) -> Bool {
+        let lower = request.lowercased()
+        let words = ["toggle", "setting", "option", "save", "store", "remember", "round", "calculat", "logic",
+                     "when ", "if ", "after ", "before ", "button that", "timer", "notif", "remind", "sync",
+                     "filter", "sort", "search", "clock", "count", "total", "track", "add a feature", "feature",
+                     "should ", "make it so", "let me", "allow", "import", "export", "widget", "live activit",
+                     "data", "record", "history", "streak", "score", "level", "payment", "pay ", "schedule"]
+        return words.contains { lower.contains($0) }
     }
 
     func beginDraft(prompt: String) {
@@ -1520,6 +1572,20 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
                 initial = (initial.blocking.filter { reproduced.contains(Self.issueKey($0)) }, initial.advisory)
             }
         }
+        if !initial.blocking.isEmpty, let beforeEdit, beforeEdit != original {
+            // For edits, only problems the edit introduced count. Checks that
+            // the unedited app fails too (a PIN lock screen hiding records, a
+            // flow the test can't reach) are not the edit's fault.
+            phase = "Comparing with the previous version"
+            let baseline = await appCheckFindings(in: beforeEdit, mode: testMode, request: request, legacyFixture: legacyFixture, previousWorkflows: previousWorkflows)
+            try Task.checkCancellation()
+            let baselineKeys = Set(baseline.blocking.map(Self.issueKey))
+            let preexisting = initial.blocking.filter { baselineKeys.contains(Self.issueKey($0)) }
+            if !preexisting.isEmpty {
+                AIDebugTraceStore.shared.append("QA BASELINE", "Also failed before this edit, so not blamed on it:\n" + preexisting.joined(separator: "\n"))
+                initial = (initial.blocking.filter { !baselineKeys.contains(Self.issueKey($0)) }, initial.advisory)
+            }
+        }
         AIDebugTraceStore.shared.append("QA CLASSIFICATION",
             "Blocking: \(initial.blocking.count); Advisory: \(initial.advisory.count)\n" +
             (initial.blocking + initial.advisory).joined(separator: "\n"))
@@ -1637,7 +1703,8 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
         }
         // Only soft findings (layout, tap targets, runtime warnings) and no
         // verified fix: keep the app that works instead of reporting failure.
-        if initial.blocking.allSatisfy(Self.isSoftIssue) {
+        // An edit may change a flow on purpose, so a changed workflow is soft there.
+        if initial.blocking.allSatisfy({ Self.isSoftIssue($0) || (editRequest != nil && $0.hasPrefix("Workflow regression:")) }) {
             streamedHTML = original
             draftHasBlockingQA = false
             let first = String((initial.blocking.first ?? "").prefix(160))
@@ -1985,6 +2052,14 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
                 AIDebugTraceStore.shared.append("STREAM PARTIAL KEPT", "Kept \(text.utf8.count) bytes after: \(error.localizedDescription)")
                 return text
             }
+            // Retrying the same request without streaming only helps when the
+            // stream never got going. After an output limit, or once text
+            // arrived, it would hit the same limit again after minutes.
+            let hitLimit = error.localizedDescription.contains("output or context limit")
+            if hitLimit || !text.isEmpty {
+                AIDebugTraceStore.shared.append("STREAM STOPPED", "Not retrying without streaming after: \(error.localizedDescription)")
+                throw error
+            }
             AIDebugTraceStore.shared.append("STREAM FALLBACK", "Retrying without streaming after: \(error.localizedDescription)")
             editPulse.beginRequest()
             return try await AIProviderClient.complete(config: config, system: system,
@@ -1996,6 +2071,10 @@ Your previous response was cut off before the HTMLApp output was complete. Conti
     /// main thread; streamed new builds already counted their lines.
     private func recordSourceChange(from oldValue: String) {
         let newValue = streamedHTML
+        if suppressNextDiff {
+            suppressNextDiff = false
+            return
+        }
         guard !oldValue.isEmpty, !newValue.isEmpty, oldValue != newValue else { return }
         diffTask?.cancel()
         diffTask = Task.detached(priority: .utility) { [weak self] in
@@ -2957,7 +3036,8 @@ HTMLAPP FACT-CHECK OVERRIDES:
 
     static func patchSystemPrompt(research: String) -> String {
         ForgeQualityMandate.preamble + "\n\n" + ForgeIntentContract.instructions + "\n\n" + ForgeRuntimeAuthoring.instructions + "\n" + ForgeExtendedCapabilities.instructions + "\n" + """
-You are HTMLApp's code-editing agent. Completion requires implementing the literal request, not a reassuring summary. Inspect handlers, routes, storage and native integrations before patching. The edit contract is advisory interpretation; the user's words remain authoritative. For vague aesthetic edits make reversible improvements without removing features. For behavioral edits implement the actual workflow including loading, empty, denied and failure states. Treat app history as background evidence; preserve the actual current source and honor the latest request. Retain reliable synthetic workflow and storage probes for behavior outside the requested change. Never substitute styling for functionality. State exactly what changed in edit_summary; never claim tests you did not perform. Preserve the existing HTML title unless the user asks for a rename. Edit the existing single-file HTML app with the smallest safe patch that satisfies the requested change. Preserve all unrelated behavior, IDs, storage keys, API integrations, permissions, navigation and working code. Prefer patching over rewriting.
+You are HTMLApp's code-editing agent.
+Large embedded images and fonts appear as data:...;base64,HTMLAPP_EMBED_N placeholders, and app icons are removed. Keep every placeholder exactly as written; HTMLApp restores the real data after your change. Completion requires implementing the literal request, not a reassuring summary. Inspect handlers, routes, storage and native integrations before patching. The edit contract is advisory interpretation; the user's words remain authoritative. For vague aesthetic edits make reversible improvements without removing features. For behavioral edits implement the actual workflow including loading, empty, denied and failure states. Treat app history as background evidence; preserve the actual current source and honor the latest request. Retain reliable synthetic workflow and storage probes for behavior outside the requested change. Never substitute styling for functionality. State exactly what changed in edit_summary; never claim tests you did not perform. Preserve the existing HTML title unless the user asks for a rename. Edit the existing single-file HTML app with the smallest safe patch that satisfies the requested change. Preserve all unrelated behavior, IDs, storage keys, API integrations, permissions, navigation and working code. Prefer patching over rewriting.
 If adding Home Screen widgets, support all three WidgetKit families (systemSmall, systemMedium, systemLarge); if adding Lock Screen widgets, support all three (accessoryCircular, accessoryRectangular, accessoryInline). If supporting both screens, declare all six or equivalent screen-specific configurations. Use actual HTMLAppNative.widgets.configure families, not invented APIs.
 Keep the saved app's real iOS status bar visible by default. When an immersive redesign genuinely needs to hide it, place <meta name="htmlapp-status-bar" content="hidden"> in the HTML head; otherwise omit it. Preserve the current visibility in unrelated edits. Never draw a fake status bar or Dynamic Island.
 
@@ -3583,7 +3663,10 @@ Interrupted/malformed response:
             ?? html.range(of: "<html", options: [.caseInsensitive])?.lowerBound {
             html = String(html[start...])
         }
-        if let end = html.range(of: "</html>", options: [.caseInsensitive])?.upperBound {
+        // Use the LAST </html>. Apps that build HTML inside JavaScript (custom
+        // keyboards, exports, previews) contain "</html>" in a string, and
+        // cutting at the first one silently truncated their scripts.
+        if let end = html.range(of: "</html>", options: [.caseInsensitive, .backwards])?.upperBound {
             html = String(html[..<end])
         }
         return stripProgressMarkers(html).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -4097,9 +4180,17 @@ private extension String {
 
 
 // Hold embedded favicon bytes locally; the editor only needs the app source.
+/// The source as Forge's AI sees it: icon <link> tags removed, and every
+/// large embedded image or font (base64 data URI) replaced by a short
+/// placeholder. Both are restored exactly after the AI's change, so the
+/// app never loses them and no tokens are spent on them.
 struct ForgeEditIconContext {
     let html: String
     private let tags: [String]
+    private var embeds: [String: String] = [:]
+    private static let embed = try! NSRegularExpression(
+        pattern: #"data:([a-zA-Z0-9.+/-]+);base64,([A-Za-z0-9+/=]{1500,})"#)
+    static let embedPrefix = "HTMLAPP_EMBED_"
     private static let link = try! NSRegularExpression(
         pattern: #"<link\b(?:[^>"']|"[^"]*"|'[^']*')*>"#, options: .caseInsensitive)
     private static let rel = try! NSRegularExpression(
@@ -4108,6 +4199,10 @@ struct ForgeEditIconContext {
         pattern: #"\shref\s*=\s*["']?data:image/"#, options: .caseInsensitive)
 
     init(_ source: String) {
+        self.init(source, tokenizeEmbeds: true)
+    }
+
+    private init(_ source: String, tokenizeEmbeds: Bool) {
         let matches = Self.link.matches(in: source, range: NSRange(source.startIndex..., in: source))
         let original = source as NSString
         let icons = matches.filter { match in
@@ -4125,12 +4220,36 @@ struct ForgeEditIconContext {
         tags = icons.map { original.substring(with: $0.range) }
         let stripped = NSMutableString(string: source)
         for icon in icons.reversed() { stripped.deleteCharacters(in: icon.range) }
-        html = stripped as String
+        guard tokenizeEmbeds else {
+            html = stripped as String
+            return
+        }
+        let text = stripped as String
+        let found = Self.embed.matches(in: text, range: NSRange(location: 0, length: (text as NSString).length))
+        let tokenized = NSMutableString(string: text)
+        var map: [String: String] = [:]
+        for (index, match) in found.enumerated().reversed() {
+            let payload = (text as NSString).substring(with: match.range(at: 2))
+            let token = Self.embedPrefix + String(index + 1)
+            map[token] = payload
+            tokenized.replaceCharacters(in: match.range(at: 2), with: token)
+        }
+        embeds = map
+        html = tokenized as String
     }
 
+    /// Restores icons and embedded data into the AI's revised source.
     func restoringIcons(in revised: String) -> String {
-        guard !tags.isEmpty else { return revised }
-        return Self.inserting(tags.joined(separator: "\n"), into: Self(revised).html)
+        var result = revised
+        if !tags.isEmpty {
+            result = Self.inserting(tags.joined(separator: "\n"), into: Self(revised, tokenizeEmbeds: false).html)
+        }
+        guard !embeds.isEmpty, result.contains(Self.embedPrefix) else { return result }
+        // Longest tokens first so EMBED_1 never clobbers EMBED_12.
+        for (token, payload) in embeds.sorted(by: { $0.key.count > $1.key.count }) {
+            result = result.replacingOccurrences(of: token, with: payload)
+        }
+        return result
     }
 
     static func inserting(_ tags: String, into html: String) -> String {

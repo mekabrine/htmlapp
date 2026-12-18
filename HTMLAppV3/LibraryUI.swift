@@ -44,6 +44,7 @@ struct LibraryView: View {
     @State private var libraryVoiceRequest: LibraryVoiceRequest?
     @State private var forgeEditHandoff: ForgeHandoff?
     @State private var askForgeLaunch: ForgeChatLaunch?
+    @State private var showForgeChats = false
     @State private var checkedInterruptedForgeThisLaunch = false
     @State private var remoteHTMLDraft: RemoteHTMLImportDraft?
     @State private var remoteImportWorking = false
@@ -139,17 +140,32 @@ struct LibraryView: View {
                 .interactiveDismissDisabled(true)
         }
         .sheet(item: $askForgeLaunch) { launch in
-            ForgeChatView(launch: launch, apps: store.apps, folderName: { app in
-                store.folders.first { $0.id == app.folderID }?.name ?? app.folderName
-            }) { action in
-                switch action.kind {
-                case .build:
-                    store.forgeHandoff = ForgeHandoff(kind: .build(prompt: action.prompt, contextAppID: nil))
-                case .edit:
-                    if let app = store.apps.first(where: { $0.id == action.appID }) {
-                        store.forgeHandoff = ForgeHandoff(kind: .edit(app: app, change: action.prompt))
-                    }
+            CompatNavigationStack {
+                ForgeChatView(launch: launch, store: store, onAction: { action in
+                    askForgeLaunch = nil
+                    performChatAction(action)
+                }, onOpenApp: { app in
+                    askForgeLaunch = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { store.launch(app) }
+                })
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { askForgeLaunch = nil } }
                 }
+            }
+        }
+        .sheet(isPresented: $showForgeChats) {
+            ForgeChatsHomeView(store: store, onAction: { action in
+                performChatAction(action)
+            }, onOpenApp: { app in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { store.launch(app) }
+            })
+        }
+        .onReceive(ForgeChatStore.shared.$reopenRequest) { id in
+            guard let id else { return }
+            ForgeChatStore.shared.reopenRequest = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                guard store.runningApp == nil else { return }
+                askForgeLaunch = ForgeChatLaunch(question: "", focusAppID: nil, conversationID: id)
             }
         }
         .fullScreenCover(item: $forgeEditHandoff) { handoff in
@@ -468,6 +484,18 @@ struct LibraryView: View {
         .animation(HTMLAppMotion.bouncy, value: store.notice)
     }
 
+    /// A build or edit that a Forge chat asked for.
+    private func performChatAction(_ action: ForgeChatAction) {
+        switch action.kind {
+        case .build:
+            store.forgeHandoff = ForgeHandoff(kind: .build(prompt: action.prompt, contextAppID: nil))
+        case .edit:
+            if let app = store.apps.first(where: { $0.id == action.appID }) {
+                store.forgeHandoff = ForgeHandoff(kind: .edit(app: app, change: action.prompt))
+            }
+        }
+    }
+
     private func handlePendingShortcut() {
         // The Lock Screen widget opens the normal Forge prompt screen. Its
         // microphone starts there, without a separate voice-capture modal.
@@ -561,6 +589,11 @@ struct LibraryView: View {
                 Menu {
                     Button { UserDefaults.standard.set(true, forKey: "htmlapp.carDisplay") } label: {
                         Label("Car display", systemImage: "car.fill")
+                    }
+                    Button {
+                        showForgeChats = true
+                    } label: {
+                        Label("Forge Chats", systemImage: "bubble.left.and.bubble.right")
                     }
                     Button { showAllApps = true } label: {
                         Label("See All Apps", systemImage: "square.stack.3d.up")

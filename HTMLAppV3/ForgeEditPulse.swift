@@ -20,6 +20,10 @@ struct ForgeEditPulse: Equatable {
     var requestStartedAt: Date?
     /// Moving estimate of bytes per second while data flows.
     var bytesPerSecond: Double = 0
+    /// Lines in the app before an edit (0 for a new build). Edits show voxel
+    /// changes in proportion to this, so removing half the file removes half
+    /// the voxels.
+    var baseLines = 0
 
     mutating func record(_ kind: Kind, count: Int) {
         guard count > 0 else { return }
@@ -76,6 +80,11 @@ enum ForgeLineDiff {
             let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
             return trimmed.isEmpty ? nil : trimmed
         }
+    }
+
+    /// Non-empty lines, matching what `counts` compares.
+    static func lineCount(_ text: String) -> Int {
+        significantLines(text).count
     }
 
     /// Number of line breaks in a streamed chunk.

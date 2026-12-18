@@ -266,7 +266,7 @@ enum ForgeStylePreviewService {
             text = embedded
         }
         guard let begin = text.range(of: "<html", options: .caseInsensitive),
-              let end = text.range(of: "</html>", options: .caseInsensitive),
+              let end = text.range(of: "</html>", options: [.caseInsensitive, .backwards]),
               begin.lowerBound < end.lowerBound else { return nil }
         // Handle leading markdown fences, preamble, and trailing commentary.
         let html = String(text[begin.lowerBound..<end.upperBound])
