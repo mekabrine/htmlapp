@@ -401,7 +401,7 @@ private final class HTMLRuntimeCheckSession: NSObject, WKNavigationDelegate, WKS
             case "keyboard.status":
                 ok = true
                 value = ["available": true, "published": false, "isThisApp": false, "name": "", "turnedOn": false,
-                         "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard"]
+                         "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard, then tap HTMLApp Keyboard and turn on Allow Full Access"]
             case "keyboard.remove":
                 ok = true
                 value = ["removed": false]

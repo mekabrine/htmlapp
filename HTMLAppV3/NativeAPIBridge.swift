@@ -2116,7 +2116,7 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
                 "isThisApp": current?.appID == appID,
                 "name": current?.name ?? "",
                 "turnedOn": HTMLAppKeyboardStore.lastSeen != nil,
-                "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard"
+                "setupSteps": "Settings > General > Keyboard > Keyboards > Add New Keyboard > HTMLApp Keyboard, then tap HTMLApp Keyboard and turn on Allow Full Access"
             ])
         case "keyboard.remove":
             guard appID != "PREVIEW" else { resolve(id, value: ["removed": false, "preview": true]); return }

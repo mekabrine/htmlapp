@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.13.0"
-    static let compiledBuild = "151"
+    static let compiledVersion = "1.13.1"
+    static let compiledBuild = "152"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,24 +33,12 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "forge-chats", title: "Forge Chats",
-                  description: "A real chat page in the Library's … menu. Chats are saved, Forge answers with proper formatting, and you can talk to it with your dictation setting.",
-                  symbol: "bubble.left.and.bubble.right.fill", tint: .indigo),
-            Entry(id: "agentic-forge", title: "Forge can act for you",
-                  description: "In a chat, Forge can build or edit apps, read an app's code or data, check your settings to debug, and change settings. It asks first, and API keys are never shown.",
-                  symbol: "wand.and.stars", tint: .purple),
-            Entry(id: "app-cards", title: "Open what Forge made",
-                  description: "When Forge builds or edits an app from a chat, the chat shows a card with an Open button.",
-                  symbol: "app.badge.checkmark.fill", tint: .green),
-            Entry(id: "forge-memory", title: "Forge remembers",
-                  description: "Forge keeps short notes about what you like, which you can see and delete in Forge Chats. Long chats stay fast.",
-                  symbol: "brain", tint: .pink),
-            Entry(id: "smarter-routing", title: "Asks, edits and new apps sorted out",
-                  description: "Forge now decides first whether you want a new app, an edit or an answer. “Make another app that…” inside an app builds a new one, and questions always get answered.",
-                  symbol: "arrow.triangle.branch", tint: .blue),
-            Entry(id: "keyboard-fix", title: "Keyboard apps load again",
-                  description: "Apps that build their page in code, like custom keyboards, were being cut off when saved. Forge also stops sending app icons to the AI, which saves tokens.",
-                  symbol: "keyboard.fill", tint: .orange)
+            Entry(id: "keyboard-full-access", title: "HTML keyboards show up",
+                  description: "iOS only draws web keyboards that have Full Access, so HTMLApp Keyboard now asks for it. Turn on Allow Full Access in Settings › General › Keyboard › Keyboards › HTMLApp Keyboard. Keyboard pages still can't use the internet.",
+                  symbol: "keyboard.fill", tint: .orange),
+            Entry(id: "keyboard-clear-messages", title: "No more blank keyboards",
+                  description: "If Full Access is off, or a keyboard page fails to load, the keyboard now says what to do instead of showing an empty gray box.",
+                  symbol: "exclamationmark.bubble.fill", tint: .blue)
         ]
     }
 }

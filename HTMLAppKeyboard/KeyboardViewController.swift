@@ -10,20 +10,36 @@ final class KeyboardViewController: UIInputViewController, WKScriptMessageHandle
     private var placeholder: UIView?
     private var deleteRepeat: Timer?
 
+    private var loadTimeout: DispatchWorkItem?
+    private var didChooseContent = false
+
     override func viewDidLoad() {
         super.viewDidLoad()
         HTMLAppKeyboardStore.markSeen()
-        if let definition = HTMLAppKeyboardStore.load() {
-            loadKeyboard(definition)
-        } else {
-            showPlaceholder()
-        }
     }
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         HTMLAppKeyboardStore.markSeen()
+        chooseContentIfNeeded()
         pushContext()
+    }
+
+    /// Decided once the keyboard is about to show, when `hasFullAccess` is reliable.
+    private func chooseContentIfNeeded() {
+        guard !didChooseContent else { return }
+        didChooseContent = true
+        guard let definition = HTMLAppKeyboardStore.load() else {
+            showPlaceholder("No HTML keyboard yet.\nOpen HTMLApp and ask Forge to build one.")
+            return
+        }
+        // iOS only draws web pages inside keyboards that have Full Access;
+        // without it the keyboard is an empty gray box.
+        guard hasFullAccess else {
+            showPlaceholder("Turn on Allow Full Access to use \(definition.name.isEmpty ? definition.appName : definition.name).\nSettings › General › Keyboard › Keyboards › HTMLApp Keyboard.\nThe keyboard page still can't use the internet.")
+            return
+        }
+        loadKeyboard(definition)
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -81,6 +97,29 @@ final class KeyboardViewController: UIInputViewController, WKScriptMessageHandle
         setHeight(definition.height)
         self.webView = webView
         webView.loadHTMLString(definition.html, baseURL: nil)
+        let timeout = DispatchWorkItem { [weak self] in
+            guard let self, self.webView != nil else { return }
+            self.showPageProblem("The keyboard page didn't finish loading.")
+        }
+        loadTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6, execute: timeout)
+    }
+
+    private func showPageProblem(_ text: String) {
+        webView?.removeFromSuperview()
+        webView = nil
+        showPlaceholder(text + "\nOpen the app in HTMLApp and ask Forge to fix its keyboard.")
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        // Keyboards get little memory; reload once instead of staying blank.
+        guard let definition = HTMLAppKeyboardStore.load() else { return }
+        webView.loadHTMLString(definition.html, baseURL: nil)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        loadTimeout?.cancel()
+        showPageProblem("The keyboard page couldn't load.")
     }
 
     private func setHeight(_ value: Double) {
@@ -96,6 +135,7 @@ final class KeyboardViewController: UIInputViewController, WKScriptMessageHandle
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        loadTimeout?.cancel()
         pushContext()
     }
 
@@ -206,18 +246,25 @@ final class KeyboardViewController: UIInputViewController, WKScriptMessageHandle
       };
       Object.defineProperty(window, 'HTMLAppKeyboard', {value: Object.freeze(api), configurable: false});
       document.addEventListener('contextmenu', (event) => event.preventDefault());
-      const style = document.createElement('style');
-      style.textContent = 'html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;margin:0;overflow:hidden;}';
-      document.documentElement.appendChild(style);
+      const addStyle = () => {
+        const root = document.head || document.documentElement;
+        if (!root) { return false; }
+        const style = document.createElement('style');
+        style.textContent = 'html,body{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;margin:0;overflow:hidden;}';
+        root.appendChild(style);
+        return true;
+      };
+      if (!addStyle()) { document.addEventListener('DOMContentLoaded', addStyle, {once: true}); }
     })();
     """
 
     // MARK: No keyboard yet
 
-    private func showPlaceholder() {
+    private func showPlaceholder(_ text: String) {
+        placeholder?.removeFromSuperview()
         setHeight(200)
         let label = UILabel()
-        label.text = "No HTML keyboard yet.\nOpen HTMLApp and ask Forge to build one."
+        label.text = text
         label.numberOfLines = 0
         label.textAlignment = .center
         label.font = .preferredFont(forTextStyle: .subheadline)
@@ -235,7 +282,8 @@ final class KeyboardViewController: UIInputViewController, WKScriptMessageHandle
         NSLayoutConstraint.activate([
             stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20)
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 20),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -20)
         ])
         placeholder = stack
     }

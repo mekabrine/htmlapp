@@ -1,5 +1,23 @@
 [
   {
+    "version": "1.13.1",
+    "summary": "HTML keyboards draw again: HTMLApp Keyboard asks for Full Access, which iOS requires for web keyboards, and explains what to do when something's off.",
+    "changes": [
+      {
+        "title": "HTML keyboards show up",
+        "description": "iOS only draws web keyboards that have Full Access, so HTMLApp Keyboard now asks for it. Turn on Allow Full Access in Settings › General › Keyboard › Keyboards › HTMLApp Keyboard. Keyboard pages still can't use the internet.",
+        "symbol": "keyboard.fill",
+        "tint": "orange"
+      },
+      {
+        "title": "No more blank keyboards",
+        "description": "If Full Access is off, or a keyboard page fails to load, the keyboard now says what to do instead of showing an empty gray box.",
+        "symbol": "exclamationmark.bubble.fill",
+        "tint": "blue"
+      }
+    ]
+  },
+  {
     "version": "1.13.0",
     "summary": "Forge becomes a saved, agentic chat that can build, edit, debug and remember, with app cards to open what it made, plus fixes for keyboard apps and smarter request routing.",
     "changes": [
