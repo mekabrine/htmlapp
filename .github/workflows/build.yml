@@ -212,6 +212,10 @@ jobs:
             done
             echo "Packaged version in $BUNDLE: $VERSION ($BUILD)"
           done
+          # iOS only draws the HTML keyboard when the user can grant Full Access.
+          KEYBOARD_PLIST="$APP_PATH/PlugIns/HTMLAppKeyboard.appex/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c "Print :NSExtension:NSExtensionAttributes:RequestsOpenAccess" "$KEYBOARD_PLIST")" = "true"
+          echo "HTMLApp Keyboard requests Full Access."
 
       - name: Verify icon and version metadata
         shell: bash

@@ -15,8 +15,8 @@ enum HTMLAppReleaseNotes {
 
     // Compile-time release identity. This is not computed from a possibly
     // stale IPA Info.plist or the GitHub runner's commit count.
-    static let compiledVersion = "1.13.1"
-    static let compiledBuild = "152"
+    static let compiledVersion = "1.13.2"
+    static let compiledBuild = "153"
 
     static var installedVersion: String { compiledVersion }
     static var installedBuild: String { compiledBuild }
@@ -33,12 +33,9 @@ enum HTMLAppReleaseNotes {
     static func entries(for version: String) -> [Entry] {
         guard version == compiledVersion else { return [] }
         return [
-            Entry(id: "keyboard-full-access", title: "HTML keyboards show up",
-                  description: "iOS only draws web keyboards that have Full Access, so HTMLApp Keyboard now asks for it. Turn on Allow Full Access in Settings › General › Keyboard › Keyboards › HTMLApp Keyboard. Keyboard pages still can't use the internet.",
-                  symbol: "keyboard.fill", tint: .orange),
-            Entry(id: "keyboard-clear-messages", title: "No more blank keyboards",
-                  description: "If Full Access is off, or a keyboard page fails to load, the keyboard now says what to do instead of showing an empty gray box.",
-                  symbol: "exclamationmark.bubble.fill", tint: .blue)
+            Entry(id: "keyboard-certs", title: "Keyboards work with certificates",
+                  description: "Publishing a keyboard no longer fails when HTMLApp is signed with a certificate. HTMLApp now uses whatever sharing the certificate allows: its own App Group, one from the signer, or the signing team's keychain.",
+                  symbol: "checkmark.seal.fill", tint: .green)
         ]
     }
 }

@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.13.2",
+    "summary": "Custom keyboards can be published when HTMLApp is installed with a signing certificate.",
+    "changes": [
+      {
+        "title": "Keyboards work with certificates",
+        "description": "Publishing a keyboard no longer fails when HTMLApp is signed with a certificate. HTMLApp now uses whatever sharing the certificate allows: its own App Group, one from the signer, or the signing team's keychain.",
+        "symbol": "checkmark.seal.fill",
+        "tint": "green"
+      }
+    ]
+  },
+  {
     "version": "1.13.1",
     "summary": "HTML keyboards draw again: HTMLApp Keyboard asks for Full Access, which iOS requires for web keyboards, and explains what to do when something's off.",
     "changes": [

@@ -2467,7 +2467,7 @@ final class HTMLNativeAPIBridge: NSObject, CNContactPickerDelegate, PHPickerView
             return
         }
         guard HTMLAppKeyboardStore.isAvailable else {
-            reject(id, code: "keyboard_unavailable", message: "This HTMLApp installation can't share data with its keyboard extension.")
+            reject(id, code: "keyboard_unavailable", message: "This copy of HTMLApp was signed without a way to share data with its keyboard (no App Group or shared keychain in the certificate's profile). Re-sign it with a certificate whose profile includes an App Group or keychain access for its team.")
             return
         }
         let name = (args["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
